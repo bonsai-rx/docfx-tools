@@ -92,6 +92,63 @@ To add the API reference of a single package as a section of another table of co
   topicUid: mypackage
 ```
 
+### Generating an operator reference
+
+The `generate-operator-reference.cs` script writes a reference page for each Bonsai operator in a package, with tables listing its overloads and properties. Each page keeps the UID of the C# type, and each row the UID of its C# method or property, so existing links resolve to the new pages. The script is a .NET file-based app and runs with the .NET 10 SDK without further setup. All arguments are optional and default to the assemblies built under `artifacts/bin`. Run the script with `--help` for details.
+
+```ps1
+dotnet run .\bonsai-docfx\scripts\generate-operator-reference.cs -- --filter filter.yml
+```
+
+Each page shows the node of its operator next to the title, with a button copying the node into the clipboard. Export the node images with the `Export-Image.ps1` script:
+
+```ps1
+.\bonsai-docfx\scripts\Export-Image.ps1 "..\artifacts\bin\PackageName\release_net472" -workflowPath "..\artifacts\docs\operators"
+```
+
+Include the generated pages in the `build.content` section of `docfx.json`, and the node workflows and images in the `build.resource` section:
+
+```json
+      {
+        "src": "../artifacts/docs/operators/",
+        "dest": "operators",
+        "files": "**/*.yml",
+        "exclude": "filter.yml"
+      }
+```
+
+```json
+      {
+        "src": "../artifacts/docs/operators/",
+        "dest": "operators",
+        "files": [ "*.bonsai", "*.svg" ]
+      }
+```
+
+Then add the generated table of contents to a section of the site, for example a `reference/toc.yml` next to the C# API, and include the generated table of operators in the page opening it:
+
+```yml
+- name: Operators
+  href: ../../artifacts/docs/operators/toc.yml
+  topicHref: index.md
+- name: C# API
+  href: ../../artifacts/docs/api/toc.yml
+```
+
+```md
+# Operators
+
+[!INCLUDE [](../../artifacts/docs/operators/operators.md)]
+```
+
+The generated table of contents has a node for each namespace, with its operators below it. For a package with a single namespace, run the script with `--flat-toc` to list the operators without a node for the namespace.
+
+The generated `filter.yml` excludes the C# pages of the documented operators, followed by the rules of the filter specified with `--filter`. Run the script before `docfx metadata`, and use the generated filter in the `metadata` section of `docfx.json`:
+
+```json
+      "filter": "../artifacts/docs/operators/filter.yml"
+```
+
 ## Extending UniversalReference pages
 
 A custom template listed after `bonsai-docfx/template` can transform UniversalReference pages without replacing `UniversalReference.extension.js`. Add a module named `UniversalReference.{name}.js` to the template, where the name is anything other than `common` or `extension`, and assign a `preTransform` or `postTransform` function to `exports`:
@@ -109,6 +166,19 @@ Then register the module in the `token.json` of the template, under a key that e
   "exampleUniversalReferenceTransform": "UniversalReference.example.js"
 }
 ```
+
+A transform can use the functions of the `UniversalReference.helpers.js` module:
+
+```js
+var { getTable, getDetails, getMembers, getValue } = require('./UniversalReference.helpers.js');
+```
+
+- `getTable` builds a table from a list of items and a list of columns, each with a `header` and a `cell` function, and leaves out the columns that are empty in every row.
+- `getJumplist` builds a list from a list of items, with a `term` and a `description` function returning the value of each part of an entry.
+- `getDetails` builds the details row from an object whose keys are the terms, in order, leaving out empty values, and `formatDetails` renders such a row as HTML for use inside an entry.
+- `getMembers` returns the members of the page, and `getValue` the value of a property that can differ by language, such as `name`.
+
+A cell or detail value is escaped as text, unless it is an object: `{ code: value }` renders the value as code, and `{ html: value }` inserts it as HTML.
 
 Registered transforms run after the transforms of this template, in the order of their templates in `docfx.json`. Every transform runs on every UniversalReference page, so a transform for one kind of page should return any other page unchanged. A template that declares the same key as an earlier template replaces its transform.
 
@@ -131,8 +201,11 @@ model.tableReference = {
 
 Each table is rendered with a section heading of the specified `level`, followed by the `intro` paragraph when it is not empty. A row with a non-empty `uid` becomes the anchor of that UID, so links to it resolve. Every table and row has to define all of its properties, even when empty, since a missing value is looked up on the enclosing objects instead.
 
-The `tableReference` object also accepts three optional properties:
+A section can list its entries instead of tabulating them, with a `jumplist` of objects with `id`, `uid`, `term` and `description`, each rendered as a term followed by its description. The term becomes the anchor of the UID, as a table row does.
+
+The `tableReference` object also accepts four optional properties:
 
 - `aliases`, a list of objects with `id` and `uid`, adds anchors for other UIDs that the page documents.
 - `details`, a list of objects with `term` and `description`, renders a row of details below the summary.
 - `conceptualHeading` adds a section heading above the conceptual content, with an anchor derived from its text.
+- `conceptualFirst` renders the conceptual content before the tables instead of after them.

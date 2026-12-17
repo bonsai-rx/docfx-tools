@@ -5,7 +5,10 @@ export default {
             '<a class="btn border-0 code-action" href="#" title="Copy">'+
             '  <i class="bi bi-clipboard"></i>'+
             '</a>';
-        const button = wrap.querySelector("a");
+        this.addCopyAction(wrap.querySelector("a"), path);
+        return wrap;
+    },
+    addCopyAction: function(button, path) {
         button.addEventListener("click", (e) => {
             e.preventDefault();
             fetch(path).then(req => req.text()).then(contents => {
@@ -13,7 +16,6 @@ export default {
                 this.setCopyAlert(button);
             });
         });
-        return wrap;
     },
     setCopyAlert: function(element) {
         const copyIcon = element.querySelector("i");
@@ -89,6 +91,9 @@ export default {
         }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-bs-theme'] })
         for (const element of document.getElementsByClassName("workflow")) {
             this.renderElement(element)
+        }
+        for (const button of document.getElementsByClassName("workflow-copy")) {
+            this.addCopyAction(button, button.href);
         }
     }
 }

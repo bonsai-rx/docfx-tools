@@ -1,4 +1,4 @@
-<h1 id="{{id}}" data-uid="{{uid}}" class="text-break">{{#title}}{{title}}{{/title}}{{^title}}{{>partials/title}}{{/title}}</h1>
+<h1 id="{{id}}" data-uid="{{uid}}" class="text-break">{{#title}}{{title}}{{/title}}{{^title}}{{>partials/title}}{{/title}}{{#node}}<img class="workflow-node" src="{{image}}" alt=""><a class="btn border-0 workflow-copy" href="{{workflow}}" title="{{label}}" aria-label="{{label}}"><i class="bi bi-clipboard"></i></a>{{/node}}</h1>
 {{#aliases}}
 <span id="{{id}}" data-uid="{{uid}}"></span>
 {{/aliases}}
@@ -14,11 +14,15 @@
 </div>
 {{/details.0}}
 
+{{#conceptualFirst}}
+{{>partials/uref/conceptual}}
+{{/conceptualFirst}}
 {{#tables}}
 <h{{level}} class="section" id="{{id}}">{{heading}}</h{{level}}>
 {{#intro}}
 <p>{{{intro}}}</p>
 {{/intro}}
+{{#columns.0}}
 <table class="table table-bordered table-condensed">
   <thead>
     <tr>
@@ -37,16 +41,20 @@
 {{/rows}}
   </tbody>
 </table>
+{{/columns.0}}
+{{#jumplist}}
+<dl class="jumplist">
+  <dt id="{{id}}" data-uid="{{uid}}">{{{term}}}</dt>
+  <dd>{{{description}}}</dd>
+</dl>
+{{/jumplist}}
 {{/tables}}
 
 {{>partials/uref/members}}
 
-{{#conceptual}}
-{{#conceptualHeading}}
-<h2 class="section" id="{{conceptualId}}">{{conceptualHeading}}</h2>
-{{/conceptualHeading}}
-<div class="markdown conceptual">{{{conceptual}}}</div>
-{{/conceptual}}
+{{^conceptualFirst}}
+{{>partials/uref/conceptual}}
+{{/conceptualFirst}}
 
 {{#remarks}}
 <h2 class="section" id="{{id}}_remarks">{{__global.remarks}}</h2>
