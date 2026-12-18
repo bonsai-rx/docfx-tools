@@ -1,7 +1,10 @@
-<h1 id="{{id}}" data-uid="{{uid}}" class="text-break">{{#title}}{{title}}{{/title}}{{^title}}{{>partials/title}}{{/title}}{{#node}}<img class="workflow-node" src="{{image}}" alt=""><a class="btn border-0 workflow-copy" href="{{workflow}}" title="{{label}}" aria-label="{{label}}"><i class="bi bi-clipboard"></i></a>{{/node}}</h1>
+<h1 id="{{id}}" data-uid="{{uid}}" class="text-break">{{#shortTitle}}{{shortTitle}}{{/shortTitle}}{{^shortTitle}}{{#title}}{{title}}{{/title}}{{^title}}{{>partials/title}}{{/title}}{{/shortTitle}}{{#node}}<img class="workflow-node" src="{{image}}" alt=""><a class="btn border-0 workflow-copy" href="{{workflow}}" title="{{label}}" aria-label="{{label}}"><i class="bi bi-clipboard"></i></a>{{/node}}</h1>
 {{#aliases}}
 <span id="{{id}}" data-uid="{{uid}}"></span>
 {{/aliases}}
+{{#declaration}}
+<p class="declaration">{{{declaration}}}</p>
+{{/declaration}}
 <div class="markdown summary">{{{summary}}}</div>
 
 {{#details.0}}

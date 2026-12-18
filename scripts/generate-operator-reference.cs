@@ -5,6 +5,7 @@
 
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -19,13 +20,14 @@ static class Program
 
         Writes a docfx UniversalReference page for each Bonsai operator declared in the
         specified assemblies, with one row for each overload and property of the operator.
-        Operators are selected with the rules of the Bonsai toolbox, and the assemblies are
-        read as metadata only, so no operator code runs. Each page has a workflow file next to
-        it, holding a single node of the operator, from which an image of the node can be
-        exported.
+        An operator is a public class that derives from ExpressionBuilder or has a Combinator
+        attribute, abstract operators included, and the assemblies are read as metadata only,
+        so no operator code runs. The page of an operator shown in the Bonsai toolbox has a
+        workflow file next to it, holding a single node of the operator, from which an image
+        of the node can be exported.
 
         The output folder also receives a toc.yml listing the operators by namespace, an
-        operators.md table of the operators for inclusion in a page, and a filter.yml for
+        operators.md list of the operators for inclusion in a page, and a filter.yml for
         docfx metadata excluding the C# pages of the documented operators. Existing files are
         overwritten and no file is deleted. The repository root is the closest folder above
         the working directory that holds a .git entry.
@@ -306,8 +308,11 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
         {
             var items = GetItems(type);
             members += items.Count - 1;
-            WriteYaml(Path.Combine(output, GetUid(type) + ".yml"), "### YamlMime:UniversalReference", new Dictionary<string, object?> { ["items"] = items });
-            File.WriteAllText(Path.Combine(output, GetUid(type) + WorkflowExtension), GetWorkflow(type), new UTF8Encoding(true));
+            WriteYaml(Path.Combine(output, GetUid(type).Replace('`', '-') + ".yml"), "### YamlMime:UniversalReference", new Dictionary<string, object?> { ["items"] = items });
+            if (IsToolboxOperator(type))
+            {
+                File.WriteAllText(Path.Combine(output, GetUid(type) + WorkflowExtension), GetWorkflow(type), new UTF8Encoding(true));
+            }
         }
 
         WriteYaml(Path.Combine(output, "toc.yml"), "### YamlMime:TableOfContent", flatToc
@@ -316,7 +321,7 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
                 .OrderBy(group => group.Key, StringComparer.Ordinal)
                 .Select(group => new Dictionary<string, object?> { ["name"] = group.Key, ["items"] = GetTocItems(group) })
                 .ToList());
-        File.WriteAllText(Path.Combine(output, "operators.md"), GetIndex(), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(output, "operators.md"), GetIndex(flatToc), new UTF8Encoding(false));
         WriteFilter(Path.Combine(output, "filter.yml"), filter);
         return (operators.Count, members);
     }
@@ -330,20 +335,29 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
 
     static List<Dictionary<string, object?>> GetTocItems(IEnumerable<Type> types)
     {
-        return types.OrderBy(GetDisplayName, StringComparer.Ordinal).Select(type => new Dictionary<string, object?>
+        return types.OrderBy(GetTitle, StringComparer.Ordinal).Select(type => new Dictionary<string, object?>
         {
             ["uid"] = GetUid(type),
-            ["name"] = GetDisplayName(type)
+            ["name"] = GetTitle(type)
         }).ToList();
     }
 
-    string GetIndex()
+    string GetIndex(bool flatToc)
     {
-        var builder = new StringBuilder("| Name | Description |\n|-|-|\n");
-        foreach (var type in operators.OrderBy(GetDisplayName, StringComparer.Ordinal))
+        var builder = new StringBuilder();
+        foreach (var group in operators.GroupBy(type => type.Namespace ?? string.Empty).OrderBy(group => group.Key, StringComparer.Ordinal))
         {
-            var description = GetSummary(type) ?? string.Empty;
-            builder.Append($"| [`{GetDisplayName(type)}`](xref:{GetUid(type)}) | {Regex.Replace(description, @"\s+", " ").Replace("|", "\\|")} |\n");
+            if (!flatToc) builder.Append($"## {group.Key}\n\n");
+            builder.Append("<dl class=\"jumplist\">\n");
+            foreach (var type in group.OrderBy(GetTitle, StringComparer.Ordinal))
+            {
+                var typeParameters = type.IsGenericTypeDefinition
+                    ? "&lt;" + string.Join(", ", type.GetGenericArguments().Select(argument => $"<var>{argument.Name}</var>")) + "&gt;"
+                    : string.Empty;
+                builder.Append($"<dt><code class=\"signature\"><xref uid=\"{GetUid(type)}\" text=\"{WebUtility.HtmlEncode(GetDisplayName(type))}\"/>{typeParameters}</code></dt>\n");
+                builder.Append($"<dd>\n\n{GetSummary(type)}\n\n</dd>\n");
+            }
+            builder.Append("</dl>\n\n");
         }
         return builder.ToString();
     }
@@ -392,11 +406,14 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
 
     static bool IsOperator(Type type)
     {
-        if (!type.IsPublic || type.IsValueType || type.ContainsGenericParameters || type.IsAbstract) return false;
-        var isElement = IsSubclassOf(type, ExpressionBuilderType)
-            || FindAttribute(type, "Bonsai.CombinatorAttribute") != null
-            || FindAttribute(type, "Bonsai.SourceAttribute") != null;
-        if (!isElement || FindAttribute(type, "System.ObsoleteAttribute") != null) return false;
+        if (!type.IsPublic || !type.IsClass) return false;
+        var isOperator = IsSubclassOf(type, ExpressionBuilderType) || FindAttribute(type, "Bonsai.CombinatorAttribute") != null;
+        return isOperator && FindAttribute(type, "System.ObsoleteAttribute") == null;
+    }
+
+    static bool IsToolboxOperator(Type type)
+    {
+        if (!IsOperator(type) || type.ContainsGenericParameters || type.IsAbstract) return false;
         var visible = FindAttribute(type, "System.ComponentModel.DesignTimeVisibleAttribute");
         if (visible != null && !(visible.ConstructorArguments.Count > 0 && (bool)visible.ConstructorArguments[0].Value!)) return false;
         return type.GetConstructor(Type.EmptyTypes) != null;
@@ -407,10 +424,15 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
         var uid = GetUid(type);
         var operatorMap = new Dictionary<string, object?>
         {
+            ["name"] = GetDisplayName(type),
+            ["typeParameters"] = type.IsGenericTypeDefinition ? type.GetGenericArguments().Select(argument => (object?)argument.Name).ToList() : null,
+            ["interfaces"] = GetInterfaceReferences(type),
+            ["constraints"] = GetConstraints(type.IsGenericTypeDefinition ? type.GetGenericArguments() : Type.EmptyTypes),
             ["namespace"] = type.Namespace,
             ["package"] = type.Assembly.GetName().Name,
             ["category"] = GetCategory(type),
-            ["workflow"] = uid + WorkflowExtension,
+            ["base"] = GetBaseReference(type),
+            ["workflow"] = IsToolboxOperator(type) ? uid + WorkflowExtension : null,
             ["defaultProperty"] = GetString(FindAttribute(type, "System.ComponentModel.DefaultPropertyAttribute")),
             ["visualizer"] = GetVisualizer(type)
         };
@@ -428,7 +450,7 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
         {
             ["uid"] = uid,
             ["id"] = type.Name,
-            ["name"] = GetDisplayName(type),
+            ["name"] = GetTitle(type),
             ["fullName"] = uid,
             ["type"] = "class",
             ["langs"] = new List<object?> { "csharp" },
@@ -444,6 +466,74 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
     {
         return GetString(FindAttribute(type, "System.ComponentModel.DescriptionAttribute"))
             ?? ToMarkdown(GetDocumentation(type.Assembly, "T:" + GetDocumentationName(type))?.Element("summary"));
+    }
+
+    static Dictionary<string, object?>? GetBaseReference(Type type)
+    {
+        var baseType = type.BaseType;
+        if (baseType == null || !IsOperator(baseType.IsGenericType ? baseType.GetGenericTypeDefinition() : baseType)) return null;
+        var reference = GetTypeReference(baseType);
+        if (!baseType.IsGenericType) reference["name"] = GetDisplayName(baseType);
+        return reference;
+    }
+
+    static List<object?> GetInterfaceReferences(Type type)
+    {
+        var inherited = type.BaseType?.GetInterfaces() ?? Type.EmptyTypes;
+        var interfaces = type.GetInterfaces()
+            .Where(candidate => (candidate.IsGenericType ? candidate.GetGenericTypeDefinition() : candidate) is { IsPublic: true } or { IsNestedPublic: true })
+            .Where(candidate => !inherited.Contains(candidate))
+            .ToList();
+        return interfaces
+            .Where(candidate => !interfaces.Any(other => other != candidate && other.GetInterfaces().Contains(candidate)))
+            .Select(candidate => (object?)GetTypeReference(candidate))
+            .ToList();
+    }
+
+    static List<object?> GetConstraints(Type[] typeParameters)
+    {
+        var constraints = new List<object?>();
+        foreach (var typeParameter in typeParameters)
+        {
+            var attributes = typeParameter.GenericParameterAttributes;
+            var isStruct = (attributes & GenericParameterAttributes.NotNullableValueTypeConstraint) != 0;
+            var references = new List<object?>();
+            if ((attributes & GenericParameterAttributes.ReferenceTypeConstraint) != 0) references.Add(GetKeywordReference("class"));
+            if (isStruct) references.Add(GetKeywordReference("struct"));
+            references.AddRange(typeParameter.GetGenericParameterConstraints()
+                .Where(constraint => constraint.FullName != "System.ValueType")
+                .Select(constraint => (object?)GetTypeReference(constraint)));
+            if (!isStruct && (attributes & GenericParameterAttributes.DefaultConstructorConstraint) != 0) references.Add(GetKeywordReference("new()"));
+            if (references.Count == 0) continue;
+            constraints.Add(new Dictionary<string, object?> { ["typeParameter"] = typeParameter.Name, ["constraints"] = references });
+        }
+        return constraints;
+    }
+
+    static Dictionary<string, object?>? GetComponentReference(CustomAttributeData? attribute)
+    {
+        if (attribute == null || attribute.ConstructorArguments.Count == 0) return null;
+        switch (attribute.ConstructorArguments[0].Value)
+        {
+            case Type type:
+                return GetTypeReference(type);
+            case string typeName:
+                var separator = typeName.IndexOf(',');
+                var fullName = (separator >= 0 ? typeName[..separator] : typeName).Trim();
+                var nested = fullName.IndexOf('+');
+                return new Dictionary<string, object?>
+                {
+                    ["name"] = fullName[(fullName.LastIndexOf('.', nested >= 0 ? nested : fullName.Length - 1) + 1)..].Replace('+', '.'),
+                    ["uid"] = fullName.Replace('+', '.')
+                };
+            default:
+                return null;
+        }
+    }
+
+    static Dictionary<string, object?> GetKeywordReference(string keyword)
+    {
+        return new Dictionary<string, object?> { ["name"] = keyword };
     }
 
     IEnumerable<Dictionary<string, object?>> GetProperties(Type type)
@@ -468,9 +558,12 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
             var propertyMap = new Dictionary<string, object?>
             {
                 ["type"] = GetTypeReference(property.PropertyType),
+                ["declaringType"] = declaringType != type ? GetTypeReference(declaringType) : null,
                 ["category"] = category,
                 ["default"] = GetDefaultValue(FindAttribute(attributes, "System.ComponentModel.DefaultValueAttribute")),
                 ["range"] = GetRange(FindAttribute(attributes, "Bonsai.RangeAttribute")),
+                ["editor"] = GetComponentReference(FindAttribute(attributes, "System.ComponentModel.EditorAttribute")),
+                ["converter"] = GetComponentReference(FindAttribute(attributes, "System.ComponentModel.TypeConverterAttribute")),
                 ["precision"] = GetPrecision(FindAttribute(attributes, "Bonsai.PrecisionAttribute")),
                 ["obsolete"] = FindAttribute(attributes, "System.ObsoleteAttribute") != null ? true : null
             };
@@ -518,10 +611,6 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
         {
             methodName = combinator.NamedArguments.FirstOrDefault(argument => argument.MemberName == "MethodName").TypedValue.Value as string ?? methodName;
         }
-        else if (FindAttribute(type, "Bonsai.SourceAttribute") != null)
-        {
-            methodName = "Generate";
-        }
 
         return type.GetMethods(BindingFlags.Public | BindingFlags.Instance)
             .Where(method => method.Name == methodName && FindAttribute(method.GetCustomAttributesData(), "System.ObsoleteAttribute") == null)
@@ -542,7 +631,8 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
                         ["type"] = GetTypeReference(GetDisplayType(parameter.ParameterType)),
                         ["params"] = FindAttribute(parameter.GetCustomAttributesData(), "System.ParamArrayAttribute") != null ? true : null
                     })).ToList(),
-                    ["returns"] = GetTypeReference(GetDisplayType(method.ReturnType))
+                    ["returns"] = GetTypeReference(GetDisplayType(method.ReturnType)),
+                    ["constraints"] = GetConstraints(method.GetGenericArguments())
                 };
 
                 var uid = GetUid(type) + GetMemberId(method);
@@ -912,9 +1002,16 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
     {
         var displayName = FindAttribute(type, "System.ComponentModel.DisplayNameAttribute");
         if (displayName != null) return GetString(displayName) ?? string.Empty;
-        if (!IsSubclassOf(type, ExpressionBuilderType)) return type.Name;
-        var suffix = type.Name.LastIndexOf("Builder", StringComparison.Ordinal);
-        return suffix >= 0 ? type.Name[..suffix] : type.Name;
+        var tick = type.Name.IndexOf('`');
+        var name = tick >= 0 ? type.Name[..tick] : type.Name;
+        if (!IsToolboxOperator(type) || !IsSubclassOf(type, ExpressionBuilderType)) return name;
+        var suffix = name.LastIndexOf("Builder", StringComparison.Ordinal);
+        return suffix >= 0 ? name[..suffix] : name;
+    }
+
+    static string GetTitle(Type type)
+    {
+        return type.ContainsGenericParameters ? GetTypeName(type) : GetDisplayName(type);
     }
 
     static string? GetDefaultValue(CustomAttributeData? attribute)

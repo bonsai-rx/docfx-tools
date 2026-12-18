@@ -94,7 +94,7 @@ To add the API reference of a single package as a section of another table of co
 
 ### Generating an operator reference
 
-The `generate-operator-reference.cs` script writes a reference page for each Bonsai operator in a package, with tables listing its overloads and properties. Each page keeps the UID of the C# type, and each row the UID of its C# method or property, so existing links resolve to the new pages. The script is a .NET file-based app and runs with the .NET 10 SDK without further setup. All arguments are optional and default to the assemblies built under `artifacts/bin`. Run the script with `--help` for details.
+The `generate-operator-reference.cs` script writes a reference page for each Bonsai operator in a package, listing its overloads and properties. Each page keeps the UID of the C# type, and each row the UID of its C# method or property, so existing links resolve to the new pages. The script is a .NET file-based app and runs with the .NET 10 SDK without further setup. All arguments are optional and default to the assemblies built under `artifacts/bin`. Run the script with `--help` for details.
 
 ```ps1
 dotnet run .\bonsai-docfx\scripts\generate-operator-reference.cs -- --filter filter.yml
@@ -125,7 +125,7 @@ Include the generated pages in the `build.content` section of `docfx.json`, and 
       }
 ```
 
-Then add the generated table of contents to a section of the site, for example a `reference/toc.yml` next to the C# API, and include the generated table of operators in the page opening it:
+Then add the generated table of contents to a section of the site, for example a `reference/toc.yml` next to the C# API, and include the generated list of operators in the page opening it:
 
 ```yml
 - name: Operators
@@ -141,12 +141,18 @@ Then add the generated table of contents to a section of the site, for example a
 [!INCLUDE [](../../artifacts/docs/operators/operators.md)]
 ```
 
-The generated table of contents has a node for each namespace, with its operators below it. For a package with a single namespace, run the script with `--flat-toc` to list the operators without a node for the namespace.
+The generated table of contents has a node for each namespace, with its operators below it, and the list of operators has a heading for each namespace. For a package with a single namespace, run the script with `--flat-toc` to list the operators without a node or heading for the namespace.
 
 The generated `filter.yml` excludes the C# pages of the documented operators, followed by the rules of the filter specified with `--filter`. Run the script before `docfx metadata`, and use the generated filter in the `metadata` section of `docfx.json`:
 
 ```json
       "filter": "../artifacts/docs/operators/filter.yml"
+```
+
+Property editors and type converters link to their own pages when a cross-reference map of the site knows them. Editors in `.Design` assemblies need no build dependency: add the map of a site that documents them to the `xref` section of `docfx.json`, such as the Bonsai documentation for the editors of the Bonsai standard library:
+
+```json
+      "https://bonsai-rx.org/docs/xrefmap.yml"
 ```
 
 ## Extending UniversalReference pages
@@ -203,9 +209,11 @@ Each table is rendered with a section heading of the specified `level`, followed
 
 A section can list its entries instead of tabulating them, with a `jumplist` of objects with `id`, `uid`, `term` and `description`, each rendered as a term followed by its description. The term becomes the anchor of the UID, as a table row does.
 
-The `tableReference` object also accepts four optional properties:
+The `tableReference` object also accepts six optional properties:
 
+- `shortTitle` replaces the title in the page heading only, keeping the full title in the browser tab and the table of contents.
 - `aliases`, a list of objects with `id` and `uid`, adds anchors for other UIDs that the page documents.
+- `declaration`, an HTML fragment, renders a declaration line above the summary, such as the name of the type and its base.
 - `details`, a list of objects with `term` and `description`, renders a row of details below the summary.
 - `conceptualHeading` adds a section heading above the conceptual content, with an anchor derived from its text.
 - `conceptualFirst` renders the conceptual content before the tables instead of after them.

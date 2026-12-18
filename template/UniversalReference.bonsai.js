@@ -11,6 +11,8 @@ exports.preTransform = function (model) {
         workflow: operator.workflow,
         label: 'Copy the ' + model.title + ' operator'
       } : null,
+      shortTitle: operator.typeParameters ? operator.name : '',
+      declaration: formatDeclaration(operator),
       details: getDetails({
         'Namespace': operator.namespace,
         'Category': operator.category,
@@ -37,7 +39,7 @@ function getOverloadTable(operator, overloads) {
     var sequences = overloads.every(function (item) { return item.bonsai.overload.sequence; });
     return getJumplist('overloads', 'Overloads', 2, overloads, function (item) {
       var overload = item.bonsai.overload;
-      return { html: formatTypeCode(formatSignature(overload) + ': ' + getTypeLink(overload.returns)) };
+      return { html: formatTypeCode(formatSignature(overload) + ': ' + getTypeLink(overload.returns) + formatConstraints(overload.constraints)) };
     }, function (item) {
       return { html: item.summary };
     }, sequences ? 'Each parameter is a sequence of the type shown, and each overload returns a sequence of the type shown.' : '');
@@ -55,6 +57,22 @@ function getOverloadTable(operator, overloads) {
     };
   }
   return null;
+}
+
+function formatDeclaration(operator) {
+  var typeParameters = (operator.typeParameters || []).map(function (name) { return '<var>' + name + '</var>'; });
+  var bases = (operator['base'] ? [operator['base']] : []).concat(operator.interfaces || []).map(getTypeLink);
+  if (bases.length === 0 && typeParameters.length === 0) return '';
+  return formatTypeCode(formatName(operator.name)
+    + (typeParameters.length > 0 ? '&lt;' + typeParameters.join(', ') + '&gt;' : '')
+    + (bases.length > 0 ? ' : ' + bases.join(', ') : '')
+    + formatConstraints(operator.constraints));
+}
+
+function formatConstraints(constraints) {
+  return (constraints || []).map(function (constraint) {
+    return ' where <var>' + constraint.typeParameter + '</var> : ' + constraint.constraints.map(getTypeLink).join(', ');
+  }).join('');
 }
 
 function formatSignature(overload) {
@@ -83,6 +101,8 @@ function getPropertyDescription(item) {
   return { html: (item.summary || '') + formatDetails(getDetails({
     'Default': { code: property['default'] },
     'Range': formatRange(property.range),
+    'Editor': { html: property.editor ? '<code class="signature">' + getTypeLink(property.editor) + '</code>' : '' },
+    'Converter': { html: property.converter ? '<code class="signature">' + getTypeLink(property.converter) + '</code>' : '' },
     'Category': property.category
   })) };
 }
