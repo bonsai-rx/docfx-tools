@@ -677,13 +677,24 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
 
     XElement? GetMethodDocumentation(MethodInfo method)
     {
-        for (var current = method; current != null;)
+        for (var current = method; current != null; current = GetOverriddenMethod(current))
         {
             var definition = GetMethodDefinition(current);
             var docs = GetDocumentation(definition.DeclaringType!.Assembly, GetDocumentationId(definition));
             if (docs?.Element("summary") != null) return docs;
-            var baseDefinition = current.GetBaseDefinition();
-            current = baseDefinition.Equals(current) ? null : baseDefinition;
+        }
+        return null;
+    }
+
+    static MethodInfo? GetOverriddenMethod(MethodInfo method)
+    {
+        if (!method.IsVirtual || (method.Attributes & MethodAttributes.NewSlot) != 0) return null;
+        var memberId = GetMemberId(method);
+        for (var baseType = method.DeclaringType!.BaseType; baseType != null; baseType = baseType.BaseType)
+        {
+            var overridden = baseType.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                .FirstOrDefault(candidate => GetMemberId(candidate) == memberId);
+            if (overridden != null) return overridden;
         }
         return null;
     }
