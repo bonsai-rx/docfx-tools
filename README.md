@@ -31,13 +31,17 @@ Finally, import and call the modules inside your website `template/public` folde
 #### main.js
 ```js
 import WorkflowContainer from "./workflow.js"
+import Navbar from "./navbar.js"
 
 export default {
     start: () => {
         WorkflowContainer.init();
+        Navbar.init();
     }
 }
 ```
+
+When `_appLogoUrl` links the logo to another site, `Navbar.init()` gives the site name in the navbar its own link to the home page of the site.
 
 ## Scripts
 
