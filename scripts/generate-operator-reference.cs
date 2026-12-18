@@ -244,6 +244,9 @@ sealed class UsageException(string message) : Exception(message);
 sealed class OperatorReferenceGenerator(MetadataLoadContext context)
 {
     const string ExpressionBuilderType = "Bonsai.Expressions.ExpressionBuilder";
+    const string WorkflowExpressionBuilderInterface = "Bonsai.Expressions.IWorkflowExpressionBuilder";
+    const string RequireSubjectInterface = "Bonsai.Expressions.IRequireSubject";
+    const string SubjectBuilderType = "Bonsai.Expressions.SubjectBuilder";
     const string WorkflowExtension = ".bonsai";
     const string WorkflowNamespace = "https://bonsai-rx.org/2018/workflow";
 
@@ -276,7 +279,9 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
     {
         ["Bonsai.Expressions.ZeroArgumentExpressionBuilder"] = (0, 0),
         ["Bonsai.Expressions.SingleArgumentExpressionBuilder"] = (1, 1),
-        ["Bonsai.Expressions.SingleArgumentWorkflowExpressionBuilder"] = (1, 1)
+        ["Bonsai.Expressions.SingleArgumentWorkflowExpressionBuilder"] = (1, 1),
+        ["Bonsai.Expressions.SubjectBuilder"] = (1, 1),
+        ["Bonsai.Expressions.SubjectBuilder`1"] = (0, 0)
     };
 
     readonly List<Type> operators = [];
@@ -439,9 +444,16 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
 
         var children = new List<Dictionary<string, object?>>();
         if (!IsSubclassOf(type, ExpressionBuilderType)) children.AddRange(GetOverloads(type));
-        else if (GetArgumentRange(type) is (int minimum, int maximum))
+        else
         {
-            operatorMap["arity"] = new Dictionary<string, object?> { ["minimum"] = minimum, ["maximum"] = maximum };
+            operatorMap["builder"] = true;
+            if (type.GetInterfaces().Any(candidate => candidate.FullName == WorkflowExpressionBuilderInterface)) operatorMap["nested"] = true;
+            var range = GetArgumentRange(type);
+            if (range is (int minimum, int maximum))
+            {
+                operatorMap["arity"] = new Dictionary<string, object?> { ["minimum"] = minimum, ["maximum"] = maximum };
+            }
+            operatorMap["subject"] = GetSubjectRole(type, range);
         }
         children.AddRange(GetProperties(type));
         children.ForEach(child => child["parent"] = uid);
@@ -717,11 +729,24 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
         return type.FullName!.Replace('+', '.');
     }
 
+    static string? GetSubjectRole(Type type, (int Minimum, int Maximum)? range)
+    {
+        if (IsSubclassOf(type, SubjectBuilderType)) return "declaration";
+        if (IsSubclassOf(type, SubjectBuilderType + "`1")) return "typedDeclaration";
+        if (!type.GetInterfaces().Any(candidate => candidate.FullName == RequireSubjectInterface)) return null;
+        return range switch
+        {
+            (0, 0) => "subscribe",
+            (1, 1) => "multicast",
+            _ => null
+        };
+    }
+
     static (int Minimum, int Maximum)? GetArgumentRange(Type type)
     {
         for (var baseType = type; baseType != null; baseType = baseType.BaseType)
         {
-            if (baseType.FullName != null && ArgumentRangeBases.TryGetValue(baseType.FullName, out var range)) return range;
+            if (GetDefinitionName(baseType) is string name && ArgumentRangeBases.TryGetValue(name, out var range)) return range;
             if (baseType.GetProperty("ArgumentRange", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly) != null) return null;
         }
         return null;
@@ -1100,9 +1125,14 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
     {
         for (var baseType = type.BaseType; baseType != null; baseType = baseType.BaseType)
         {
-            if (baseType.FullName == fullName) return true;
+            if (GetDefinitionName(baseType) == fullName) return true;
         }
         return false;
+    }
+
+    static string? GetDefinitionName(Type type)
+    {
+        return (type.IsGenericType ? type.GetGenericTypeDefinition() : type).FullName;
     }
 
     static Dictionary<string, object?> Compact(Dictionary<string, object?> map)

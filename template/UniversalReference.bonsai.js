@@ -22,7 +22,7 @@ exports.preTransform = function (model) {
       }),
       tables: [
         getJumplist('properties', 'Properties', 2, members.filter(function (member) { return member.bonsai.property; }), getPropertyTerm, getPropertyDescription, ''),
-        getOverloadTable(operator, members.filter(function (member) { return member.bonsai.overload; }))
+        getOverloadTable(model.uid, operator, members.filter(function (member) { return member.bonsai.overload; }))
       ].filter(function (table) { return table; }),
       conceptualHeading: 'Usage',
       conceptualFirst: true
@@ -34,7 +34,7 @@ exports.preTransform = function (model) {
 
 var parameterCounts = ['no parameters', 'one parameter', 'two parameters'];
 
-function getOverloadTable(operator, overloads) {
+function getOverloadTable(uid, operator, overloads) {
   if (overloads.length > 0) {
     var sequences = overloads.every(function (item) { return item.bonsai.overload.sequence; });
     return getJumplist('overloads', 'Overloads', 2, overloads, function (item) {
@@ -44,19 +44,52 @@ function getOverloadTable(operator, overloads) {
       return { html: item.summary };
     }, sequences ? 'Each parameter is a sequence of the type shown, and each overload returns a sequence of the type shown.' : '');
   }
-  if (operator.arity) {
+  if (operator.builder) {
     return {
-      id: 'parameters',
-      heading: 'Parameters',
+      id: 'overloads',
+      heading: 'Overloads',
       level: 2,
       details: [],
-      intro: 'The operator has ' + formatArity(operator.arity.minimum, operator.arity.maximum)
-        + '. The type of the return value is determined when the workflow is built.',
+      intro: operator.subject ? formatSubjectIntro(uid, operator) : formatBuilderIntro(operator),
       columns: [],
       rows: []
     };
   }
   return null;
+}
+
+function formatSubjectIntro(uid, operator) {
+  var name = '<code><xref uid="' + uid + '.Name" text="Name"/></code>';
+  switch (operator.subject) {
+    case 'declaration':
+      return 'The operator declares a subject with the name given in ' + name
+        + ' and the element type of the source sequence, passes every value to it, and returns the sequence unchanged.';
+    case 'typedDeclaration':
+      return 'The operator declares a subject with the name given in ' + name + ' and the element type '
+        + '<code class="signature"><var>' + (operator.typeParameters || ['T'])[0] + '</var></code>'
+        + ', and returns a sequence of the values passed to it.';
+    case 'subscribe':
+      return 'The operator returns a sequence of the values passed to the subject with the name given in ' + name + '.';
+    case 'multicast':
+      return 'The operator passes every value of the source sequence to the subject with the name given in ' + name
+        + ', and returns the sequence unchanged.';
+  }
+  return formatBuilderIntro(operator);
+}
+
+function formatBuilderIntro(operator) {
+  var arity = operator.arity;
+  var source = operator.nested ? 'the workflow it encapsulates' : 'the values of its properties';
+  var errors = ' Any errors are reported when the workflow is built.';
+  if (arity && arity.maximum === 0) {
+    return 'The operator logic is built from ' + source + '.' + errors;
+  }
+  var parameters = arity && arity.minimum === 1 && arity.maximum === 1
+    ? 'the type of its single parameter'
+    : 'the types of its parameters';
+  var count = arity && arity.maximum > 1 ? 'The operator has ' + formatArity(arity.minimum, arity.maximum) + '. ' : '';
+  return count + 'The operator logic is built from '
+    + (operator.nested ? source + ' and ' + parameters : parameters + ' and ' + source) + '.' + errors;
 }
 
 function formatDeclaration(operator) {
