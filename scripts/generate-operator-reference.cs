@@ -7,7 +7,11 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using YamlDotNet.RepresentationModel;
@@ -47,8 +51,6 @@ static class Program
                                  repository root.
           -f, --filter <file>    docfx filter file whose rules are copied into the generated
                                  filter.yml, after the rules excluding the operators.
-          --flat-toc             List the operators in toc.yml without a node for each
-                                 namespace.
           --framework <folder>   .NET Framework 4.7.2 reference assemblies. Defaults to the
                                  Microsoft.NETFramework.ReferenceAssemblies.net472 package in
                                  the NuGet packages folder.
@@ -62,7 +64,6 @@ static class Program
         string? output = null;
         string? filter = null;
         string? framework = null;
-        var flatToc = false;
         for (int i = 0; i < args.Length; i++)
         {
             var arg = args[i];
@@ -89,9 +90,6 @@ static class Program
                 case "-f":
                 case "--filter":
                     filter = Value();
-                    break;
-                case "--flat-toc":
-                    flatToc = true;
                     break;
                 case "--framework":
                     framework = Value();
@@ -130,7 +128,7 @@ static class Program
             }
 
             Directory.CreateDirectory(output);
-            var count = generator.Write(output, filter, flatToc);
+            var count = generator.Write(output, filter);
             Console.WriteLine($"Wrote {count.Operators} operators with {count.Members} overloads and properties to {output} in {stopwatch.Elapsed.TotalSeconds:0.00} s");
             return 0;
         }
@@ -248,7 +246,10 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
     const string RequireSubjectInterface = "Bonsai.Expressions.IRequireSubject";
     const string SubjectBuilderType = "Bonsai.Expressions.SubjectBuilder";
     const string WorkflowExtension = ".bonsai";
+    const string NamespaceFolder = "namespaces";
     const string WorkflowNamespace = "https://bonsai-rx.org/2018/workflow";
+    static readonly Guid SourceLinkGuid = new("CC110556-A091-4D38-9FEC-25AB9A351A6A");
+    static readonly Guid TypeDefinitionDocumentsGuid = new("932E74BC-DBA9-4478-8D46-0F32A7BAB3D3");
 
     static readonly Dictionary<string, string> Aliases = new()
     {
@@ -285,7 +286,9 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
     };
 
     readonly List<Type> operators = [];
+    readonly HashSet<string> namespaces = new(StringComparer.Ordinal);
     readonly Dictionary<string, Dictionary<string, XElement>> documentation = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, Dictionary<int, string>> sourceUrls = new(StringComparer.OrdinalIgnoreCase);
 
     public void Add(Assembly assembly)
     {
@@ -304,9 +307,13 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
         }
 
         operators.AddRange(types.Where(IsOperator).OrderBy(type => type.FullName, StringComparer.Ordinal));
+        foreach (var type in types.Where(type => type.IsPublic && !IsOperator(type) && FindAttribute(type, "System.ObsoleteAttribute") == null))
+        {
+            if (type.Namespace != null) namespaces.Add(type.Namespace);
+        }
     }
 
-    public (int Operators, int Members) Write(string output, string? filter, bool flatToc)
+    public (int Operators, int Members) Write(string output, string? filter)
     {
         var members = 0;
         foreach (var type in operators)
@@ -320,13 +327,13 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
             }
         }
 
-        WriteYaml(Path.Combine(output, "toc.yml"), "### YamlMime:TableOfContent", flatToc
-            ? GetTocItems(operators)
-            : operators.GroupBy(type => type.Namespace ?? string.Empty)
-                .OrderBy(group => group.Key, StringComparer.Ordinal)
-                .Select(group => new Dictionary<string, object?> { ["name"] = group.Key, ["items"] = GetTocItems(group) })
-                .ToList());
-        File.WriteAllText(Path.Combine(output, "operators.md"), GetIndex(flatToc), new UTF8Encoding(false));
+        WriteYaml(Path.Combine(output, "toc.yml"), "### YamlMime:TableOfContent", operators
+            .GroupBy(type => type.Namespace ?? string.Empty)
+            .OrderBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group => new Dictionary<string, object?> { ["name"] = group.Key, ["topicUid"] = group.Key, ["type"] = "Namespace", ["items"] = GetTocItems(group) })
+            .ToList());
+        File.WriteAllText(Path.Combine(output, "operators.md"), GetIndex(), new UTF8Encoding(false));
+        WriteNamespaces(output);
         WriteFilter(Path.Combine(output, "filter.yml"), filter);
         return (operators.Count, members);
     }
@@ -343,28 +350,67 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
         return types.OrderBy(GetTitle, StringComparer.Ordinal).Select(type => new Dictionary<string, object?>
         {
             ["uid"] = GetUid(type),
-            ["name"] = GetTitle(type)
+            ["name"] = GetTitle(type),
+            ["type"] = "Operator"
         }).ToList();
     }
 
-    string GetIndex(bool flatToc)
+    string GetIndex()
     {
         var builder = new StringBuilder();
         foreach (var group in operators.GroupBy(type => type.Namespace ?? string.Empty).OrderBy(group => group.Key, StringComparer.Ordinal))
         {
-            if (!flatToc) builder.Append($"## {group.Key}\n\n");
-            builder.Append("<dl class=\"jumplist\">\n");
-            foreach (var type in group.OrderBy(GetTitle, StringComparer.Ordinal))
-            {
-                var typeParameters = type.IsGenericTypeDefinition
-                    ? "&lt;" + string.Join(", ", type.GetGenericArguments().Select(argument => $"<var>{argument.Name}</var>")) + "&gt;"
-                    : string.Empty;
-                builder.Append($"<dt><code class=\"signature\"><xref uid=\"{GetUid(type)}\" text=\"{WebUtility.HtmlEncode(GetDisplayName(type))}\"/>{typeParameters}</code></dt>\n");
-                builder.Append($"<dd>\n\n{GetSummary(type)}\n\n</dd>\n");
-            }
-            builder.Append("</dl>\n\n");
+            builder.Append($"## {group.Key}\n\n");
+            builder.Append(GetOperatorList(group)).Append('\n');
         }
         return builder.ToString();
+    }
+
+    string GetOperatorList(IEnumerable<Type> types)
+    {
+        var builder = new StringBuilder("<dl class=\"jumplist\">\n");
+        foreach (var type in types.OrderBy(GetTitle, StringComparer.Ordinal))
+        {
+            var typeParameters = type.IsGenericTypeDefinition
+                ? "&lt;" + string.Join(", ", type.GetGenericArguments().Select(argument => $"<var>{argument.Name}</var>")) + "&gt;"
+                : string.Empty;
+            builder.Append($"<dt><code class=\"signature\"><xref uid=\"{GetUid(type)}\" text=\"{WebUtility.HtmlEncode(GetDisplayName(type))}\"/>{typeParameters}</code></dt>\n");
+            builder.Append($"<dd>\n\n{GetSummary(type)}\n\n</dd>\n");
+        }
+        return builder.Append("</dl>\n").ToString();
+    }
+
+    void WriteNamespaces(string output)
+    {
+        var folder = Path.Combine(output, NamespaceFolder);
+        Directory.CreateDirectory(folder);
+        foreach (var group in operators.GroupBy(type => type.Namespace ?? string.Empty).Where(group => group.Key.Length > 0))
+        {
+            File.WriteAllText(
+                Path.Combine(folder, group.Key + ".md"),
+                $"---\nuid: {group.Key}\noperators: *content\n---\n\n{GetOperatorList(group)}",
+                new UTF8Encoding(false));
+            if (namespaces.Contains(group.Key)) continue;
+            WriteYaml(Path.Combine(folder, group.Key + ".yml"), "### YamlMime:ManagedReference", new Dictionary<string, object?>
+            {
+                ["items"] = new List<object?>
+                {
+                    new Dictionary<string, object?>
+                    {
+                        ["uid"] = group.Key,
+                        ["commentId"] = "N:" + group.Key,
+                        ["id"] = group.Key,
+                        ["children"] = new List<object?>(),
+                        ["langs"] = new List<object?> { "csharp", "vb" },
+                        ["name"] = group.Key,
+                        ["nameWithType"] = group.Key,
+                        ["fullName"] = group.Key,
+                        ["type"] = "Namespace",
+                        ["assemblies"] = group.Select(type => (object?)type.Assembly.GetName().Name).Distinct().ToList()
+                    }
+                }
+            });
+        }
     }
 
     void WriteFilter(string path, string? filter)
@@ -468,7 +514,9 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
             ["langs"] = new List<object?> { "csharp" },
             ["summary"] = GetSummary(type),
             ["remarks"] = ToMarkdown(GetDocumentation(type.Assembly, "T:" + GetDocumentationName(type))?.Element("remarks")),
+            ["syntax"] = type.IsGenericTypeDefinition ? new Dictionary<string, object?> { ["typeParameters"] = GetTypeParameterItems(type) } : null,
             ["children"] = children.Select(child => child["uid"]).ToList(),
+            ["source"] = GetSourceUrl(type) is string url ? new Dictionary<string, object?> { ["href"] = url } : null,
             ["bonsai"] = new Dictionary<string, object?> { ["operator"] = Compact(operatorMap) }
         };
         return [Compact(item), .. children];
@@ -478,6 +526,20 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
     {
         return GetString(FindAttribute(type, "System.ComponentModel.DescriptionAttribute"))
             ?? ToMarkdown(GetDocumentation(type.Assembly, "T:" + GetDocumentationName(type))?.Element("summary"));
+    }
+
+    List<object?> GetTypeParameterItems(Type type)
+    {
+        return GetTypeParameterItems(type.GetGenericArguments(), GetDocumentation(type.Assembly, "T:" + GetDocumentationName(type)));
+    }
+
+    static List<object?> GetTypeParameterItems(Type[] typeParameters, XElement? docs)
+    {
+        return typeParameters.Select(argument => (object?)Compact(new Dictionary<string, object?>
+        {
+            ["id"] = argument.Name,
+            ["description"] = ToMarkdown(docs?.Elements("typeparam").FirstOrDefault(element => (string?)element.Attribute("name") == argument.Name))
+        })).ToList();
     }
 
     static Dictionary<string, object?>? GetBaseReference(Type type)
@@ -528,7 +590,7 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
         switch (attribute.ConstructorArguments[0].Value)
         {
             case Type type:
-                return GetTypeReference(type);
+                return type.IsVisible ? GetTypeReference(type) : null;
             case string typeName:
                 var separator = typeName.IndexOf(',');
                 var fullName = (separator >= 0 ? typeName[..separator] : typeName).Trim();
@@ -551,7 +613,7 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
     IEnumerable<Dictionary<string, object?>> GetProperties(Type type)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
-        var properties = new List<(string Category, string Name, Dictionary<string, object?> Item)>();
+        var properties = new List<(int Depth, int Token, Dictionary<string, object?> Item)>();
         foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
             if (property.GetIndexParameters().Length > 0 || property.GetMethod?.IsPublic != true) continue;
@@ -566,12 +628,10 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
             var declaringType = property.DeclaringType!;
             var docs = GetDocumentation(declaringType.Assembly, "P:" + GetDocumentationName(declaringType) + "." + property.Name);
             var description = GetString(FindAttribute(attributes, "System.ComponentModel.DescriptionAttribute"));
-            var category = GetString(FindAttribute(attributes, "System.ComponentModel.CategoryAttribute"));
             var propertyMap = new Dictionary<string, object?>
             {
                 ["type"] = GetTypeReference(property.PropertyType),
                 ["declaringType"] = declaringType != type ? GetTypeReference(declaringType) : null,
-                ["category"] = category,
                 ["default"] = GetDefaultValue(FindAttribute(attributes, "System.ComponentModel.DefaultValueAttribute")),
                 ["range"] = GetRange(FindAttribute(attributes, "Bonsai.RangeAttribute")),
                 ["editor"] = GetComponentReference(FindAttribute(attributes, "System.ComponentModel.EditorAttribute")),
@@ -581,7 +641,7 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
             };
 
             var uid = GetUid(type) + "." + property.Name;
-            properties.Add((category ?? "Misc", property.Name, Compact(new Dictionary<string, object?>
+            properties.Add((GetInheritanceDepth(declaringType), property.MetadataToken, Compact(new Dictionary<string, object?>
             {
                 ["uid"] = uid,
                 ["id"] = property.Name,
@@ -595,9 +655,21 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
         }
 
         return properties
-            .OrderBy(property => property.Category, StringComparer.Ordinal)
-            .ThenBy(property => property.Name, StringComparer.Ordinal)
+            .OrderBy(property => property.Depth)
+            .ThenBy(property => property.Token)
             .Select(property => property.Item);
+    }
+
+    static int GetInheritanceDepth(Type type)
+    {
+        var depth = 0;
+        var baseType = type.BaseType;
+        while (baseType != null)
+        {
+            depth++;
+            baseType = baseType.BaseType;
+        }
+        return depth;
     }
 
     static List<CustomAttributeData> GetPropertyAttributes(PropertyInfo property)
@@ -648,6 +720,7 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
                 };
 
                 var uid = GetUid(type) + GetMemberId(method);
+                var docs = GetMethodDocumentation(method);
                 return Compact(new Dictionary<string, object?>
                 {
                     ["uid"] = uid,
@@ -656,7 +729,10 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
                     ["fullName"] = uid,
                     ["type"] = "method",
                     ["langs"] = new List<object?> { "csharp" },
-                    ["summary"] = ToMarkdown(GetMethodDocumentation(method)?.Element("summary")),
+                    ["summary"] = ToMarkdown(docs?.Element("summary")),
+                    ["syntax"] = method.IsGenericMethodDefinition
+                        ? new Dictionary<string, object?> { ["typeParameters"] = GetTypeParameterItems(method.GetGenericArguments(), docs) }
+                        : null,
                     ["bonsai"] = new Dictionary<string, object?> { ["overload"] = Compact(overloadMap) }
                 });
             });
@@ -896,6 +972,109 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
         }
         return members.GetValueOrDefault(member);
     }
+
+    string? GetSourceUrl(Type type)
+    {
+        var path = type.Assembly.Location;
+        if (!sourceUrls.TryGetValue(path, out var urls))
+        {
+            urls = ReadSourceUrls(path);
+            sourceUrls.Add(path, urls);
+        }
+        return urls.GetValueOrDefault(type.MetadataToken);
+    }
+
+    static Dictionary<int, string> ReadSourceUrls(string path)
+    {
+        var urls = new Dictionary<int, string>();
+        using var peReader = new PEReader(File.OpenRead(path));
+        if (!peReader.TryOpenAssociatedPortablePdb(path, File.OpenRead, out var pdbProvider, out _) || pdbProvider == null)
+            return urls;
+
+        using (pdbProvider)
+        {
+            var pdb = pdbProvider.GetMetadataReader();
+            var mappings = GetSourceLinkMappings(pdb);
+            if (mappings.Count == 0) return urls;
+            var metadata = peReader.GetMetadataReader();
+            foreach (var typeHandle in metadata.TypeDefinitions)
+            {
+                var methods = metadata.GetTypeDefinition(typeHandle).GetMethods()
+                    .Select(methodHandle => pdb.GetMethodDebugInformation(methodHandle))
+                    .Where(method => !method.Document.IsNil)
+                    .ToList();
+                var documents = methods.Select(method => method.Document).Concat(GetTypeDefinitionDocuments(pdb, typeHandle));
+                foreach (var document in documents)
+                {
+                    var url = GetSourceLinkUrl(mappings, pdb.GetString(pdb.GetDocument(document).Name));
+                    if (url == null) continue;
+                    var lines = methods
+                        .Where(method => method.Document == document)
+                        .SelectMany(method => method.GetSequencePoints())
+                        .Where(point => !point.IsHidden)
+                        .Select(point => point.StartLine)
+                        .ToList();
+                    urls[MetadataTokens.GetToken(typeHandle)] = lines.Count > 0 ? $"{url}#L{lines.Min()}" : url;
+                    break;
+                }
+            }
+        }
+        return urls;
+    }
+
+    static List<SourceLinkMapping> GetSourceLinkMappings(MetadataReader pdb)
+    {
+        foreach (var handle in pdb.GetCustomDebugInformation(EntityHandle.ModuleDefinition))
+        {
+            var information = pdb.GetCustomDebugInformation(handle);
+            if (pdb.GetGuid(information.Kind) != SourceLinkGuid) continue;
+            using var json = JsonDocument.Parse(pdb.GetBlobBytes(information.Value));
+            return json.RootElement.GetProperty("documents").EnumerateObject()
+                .Select(document => new SourceLinkMapping(document.Name, document.Value.GetString() ?? string.Empty))
+                .ToList();
+        }
+        return [];
+    }
+
+    static IEnumerable<DocumentHandle> GetTypeDefinitionDocuments(MetadataReader pdb, TypeDefinitionHandle typeHandle)
+    {
+        foreach (var handle in pdb.GetCustomDebugInformation(typeHandle))
+        {
+            var information = pdb.GetCustomDebugInformation(handle);
+            if (pdb.GetGuid(information.Kind) != TypeDefinitionDocumentsGuid) continue;
+            var reader = pdb.GetBlobReader(information.Value);
+            while (reader.RemainingBytes > 0)
+            {
+                yield return MetadataTokens.DocumentHandle(reader.ReadCompressedInteger());
+            }
+        }
+    }
+
+    static string? GetSourceLinkUrl(List<SourceLinkMapping> mappings, string document)
+    {
+        foreach (var mapping in mappings)
+        {
+            if (mapping.Path.EndsWith('*'))
+            {
+                var prefix = mapping.Path[..^1];
+                if (document.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    return GetBrowseUrl(mapping.Url.Replace("*", document[prefix.Length..].Replace('\\', '/')));
+            }
+            else if (string.Equals(mapping.Path, document, StringComparison.OrdinalIgnoreCase))
+            {
+                return GetBrowseUrl(mapping.Url);
+            }
+        }
+        return null;
+    }
+
+    static string GetBrowseUrl(string url)
+    {
+        var match = Regex.Match(url, @"^https://raw\.githubusercontent\.com/([^/]+)/([^/]+)/(.+)$");
+        return match.Success ? $"https://github.com/{match.Groups[1].Value}/{match.Groups[2].Value}/blob/{match.Groups[3].Value}" : url;
+    }
+
+    record struct SourceLinkMapping(string Path, string Url);
 
     static string? ToMarkdown(XElement? element)
     {

@@ -1,6 +1,6 @@
 # docfx-tools
 
-A docfx template for package documentation, patching the modern template to provide stylesheets and scripts for rendering custom workflow containers with copy functionality.
+A docfx template and scripts for building package documentation websites. The template extends `modern` with custom styles, workflow containers and reference page layouts, and the scripts generate workflow images and API reference pages.
 
 ## How to use
 
@@ -41,7 +41,7 @@ export default {
 }
 ```
 
-When `_appLogoUrl` links the logo to another site, `Navbar.init()` gives the site name in the navbar its own link to the home page of the site.
+When `_appLogoUrl` points to another site, `Navbar.init()` links the site name in the navbar to the home page.
 
 ## Scripts
 
@@ -82,15 +82,7 @@ Then add the API reference to the top-level `toc.yml`:
   href: ../artifacts/docs/python/
 ```
 
-The script documents every package found under the search paths, unless the packages are specified as arguments or in `[tool.docfx-tools]`. Packages of a project that declares a `Private ::` classifier, such as `Private :: Do Not Upload`, are left out. The generated table of contents has a node for each package, with its classes below it.
-
-To add the API reference of a single package as a section of another table of contents, run the script with `--flat-toc` so the classes are listed without a node for the package. Then set `href` to the generated `toc.yml` instead of its folder, and use `topicUid` to open the package page:
-
-```yml
-- name: Python API
-  href: ../artifacts/docs/python/toc.yml
-  topicUid: mypackage
-```
+The script documents every package placed under the search paths, unless the packages are specified as arguments or in `[tool.docfx-tools]`. Packages of a project that declares a `Private ::` classifier, such as `Private :: Do Not Upload`, are left out. The generated table of contents has a node for each package, with its classes below it.
 
 ### Generating an operator reference
 
@@ -125,12 +117,21 @@ Include the generated pages in the `build.content` section of `docfx.json`, and 
       }
 ```
 
-Then add the generated table of contents to a section of the site, for example a `reference/toc.yml` next to the C# API, and include the generated list of operators in the page opening it:
+The script also lists the operators of each namespace on its namespace page. Include these lists in the `build.overwrite` section:
+
+```json
+      {
+        "src": "../artifacts/docs/operators/",
+        "dest": "operators",
+        "files": "namespaces/*.md"
+      }
+```
+
+Then add the generated table of contents and the C# API to a section of the site, for example in a `reference/toc.yml`, and include the generated list of operators in the `index.md` page opening the section:
 
 ```yml
 - name: Operators
   href: ../../artifacts/docs/operators/toc.yml
-  topicHref: index.md
 - name: C# API
   href: ../../artifacts/docs/api/toc.yml
 ```
@@ -141,7 +142,7 @@ Then add the generated table of contents to a section of the site, for example a
 [!INCLUDE [](../../artifacts/docs/operators/operators.md)]
 ```
 
-The generated table of contents has a node for each namespace, with its operators below it, and the list of operators has a heading for each namespace. For a package with a single namespace, run the script with `--flat-toc` to list the operators without a node or heading for the namespace.
+The template merges the namespaces of both into a single tree, without the names of the two entries. Each namespace opens its namespace page, with its operators, classes, structs and other types in a group for each kind. The list of operators has a heading for each namespace.
 
 The generated `filter.yml` excludes the C# pages of the documented operators, followed by the rules of the filter specified with `--filter`. Run the script before `docfx metadata`, and use the generated filter in the `metadata` section of `docfx.json`:
 
@@ -155,9 +156,39 @@ Property editors and type converters link to their own pages when a cross-refere
       "https://bonsai-rx.org/docs/xrefmap.yml"
 ```
 
-## Extending UniversalReference pages
+#### Declaring the overloads of an expression builder
 
-A custom template listed after `bonsai-docfx/template` can transform UniversalReference pages without replacing `UniversalReference.extension.js`. Add a module named `UniversalReference.{name}.js` to the template, where the name is anything other than `common` or `extension`, and assign a `preTransform` or `postTransform` function to `exports`:
+The types of an expression builder are determined when the workflow is built. An overwrite file for the operator can declare its overloads in the notation of the reference pages, and they replace the generic description of the builder:
+
+```md
+---
+uid: Bonsai.Reactive.Accumulate
+overloads:
+- signature: Accumulate(T) -> T
+  summary: Computes the cumulative sum of all the values in the sequence and returns each intermediate result.
+  typeParameters:
+  - id: T
+    description: The type of the values in the sequence, which must define an addition operator.
+---
+```
+
+In a signature, C# keywords, such as `double`, and full type names, such as `System.Collections.Generic.IList<T>`, link to their reference pages.
+
+> [!NOTE]
+> Quote a signature that ends with a `where` clause, because YAML does not accept a colon followed by a space in an unquoted value. If a signature cannot be read, the build fails.
+
+## Extending reference pages
+
+A custom template listed after `bonsai-docfx/template` can transform pages before they are rendered by adding a module in one of these files:
+
+- `UniversalReference.{name}.js` for UniversalReference pages
+- `ManagedReference.{name}.js` for C# API pages
+- `toc.{name}.js` for tables of contents
+
+> [!WARNING]
+> Make sure to use a new name, since a file with the same name as a module of this template replaces that module.
+
+Each module assigns a `preTransform` or `postTransform` function to `exports`:
 
 ```js
 exports.postTransform = function (model) {
@@ -165,7 +196,7 @@ exports.postTransform = function (model) {
 }
 ```
 
-Then register the module in the `token.json` of the template, under a key that ends in `UniversalReferenceTransform`:
+Register the module in the `token.json` of the template, under a key that ends in `UniversalReferenceTransform`, `ManagedReferenceTransform` or `TocTransform`:
 
 ```json
 {
@@ -173,24 +204,11 @@ Then register the module in the `token.json` of the template, under a key that e
 }
 ```
 
-A transform can use the functions of the `UniversalReference.helpers.js` module:
-
-```js
-var { getTable, getDetails, getMembers, getValue } = require('./UniversalReference.helpers.js');
-```
-
-- `getTable` builds a table from a list of items and a list of columns, each with a `header` and a `cell` function, and leaves out the columns that are empty in every row.
-- `getJumplist` builds a list from a list of items, with a `term` and a `description` function returning the value of each part of an entry.
-- `getDetails` builds the details row from an object whose keys are the terms, in order, leaving out empty values, and `formatDetails` renders such a row as HTML for use inside an entry.
-- `getMembers` returns the members of the page, and `getValue` the value of a property that can differ by language, such as `name`.
-
-A cell or detail value is escaped as text, unless it is an object: `{ code: value }` renders the value as code, and `{ html: value }` inserts it as HTML.
-
-Registered transforms run after the transforms of this template, in the order of their templates in `docfx.json`. Every transform runs on every UniversalReference page, so a transform for one kind of page should return any other page unchanged. A template that declares the same key as an earlier template replaces its transform.
+Registered transforms run after the modules declared in this template, following the declaration order in `docfx.json`. Every transform runs on all pages of its kind, so it needs to check which ones to process and leave any other page unchanged. If two templates use the same key, only the module registered last runs.
 
 ### Rendering a page as tables
 
-A transform can render a page as a set of tables by assigning a `tableReference` object to the model. The page keeps its own title, summary, conceptual content and remarks, and any members left in `children` are listed after the tables. Enum pages of the Python API reference use this to list their values.
+A transform can render a page as a set of tables by assigning a `tableReference` object to the model. The page keeps its own title, summary, conceptual content and remarks, and any members left in `children` are listed after the tables. Enum pages of the Python API reference use this to list their values, and the operator and C# API pages of this template use it for all of their content.
 
 ```js
 model.tableReference = {
@@ -205,15 +223,18 @@ model.tableReference = {
 };
 ```
 
-Each table is rendered with a section heading of the specified `level`, followed by the `intro` paragraph when it is not empty. A row with a non-empty `uid` becomes the anchor of that UID, so links to it resolve. Every table and row has to define all of its properties, even when empty, since a missing value is looked up on the enclosing objects instead.
+Each table is rendered with a section heading of the specified `level`, followed by the `intro` paragraph and the `sectionHtml` fragment, each when it is not empty. A row with a non-empty `uid` becomes the anchor of that UID, so links to it resolve. Every table and row has to define all of its properties, even when empty, since a missing value is looked up on the enclosing objects instead.
 
 A section can list its entries instead of tabulating them, with a `jumplist` of objects with `id`, `uid`, `term` and `description`, each rendered as a term followed by its description. The term becomes the anchor of the UID, as a table row does.
 
-The `tableReference` object also accepts six optional properties:
+The `tableReference` object also accepts these optional properties:
 
 - `shortTitle` replaces the title in the page heading only, keeping the full title in the browser tab and the table of contents.
+- `node`, an object with `image`, `workflow` and `label`, shows the image of a workflow node next to the title, with a button that copies the workflow and shows `label` as its tooltip.
 - `aliases`, a list of objects with `id` and `uid`, adds anchors for other UIDs that the page documents.
+- `headerDetails`, a list of objects with `term` and `description`, renders a line of details below the title, such as the namespace and the package.
 - `declaration`, an HTML fragment, renders a declaration line above the summary, such as the name of the type and its base.
+- `codeDeclaration`, an object with `language` and `code`, renders the declaration as a highlighted code block above the summary.
 - `details`, a list of objects with `term` and `description`, renders a row of details below the summary.
 - `conceptualHeading` adds a section heading above the conceptual content, with an anchor derived from its text.
 - `conceptualFirst` renders the conceptual content before the tables instead of after them.

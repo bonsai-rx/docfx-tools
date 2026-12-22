@@ -14,6 +14,7 @@ exports.getTable = function (id, heading, level, items, columns, intro) {
     level: level,
     details: [],
     intro: intro,
+    sectionHtml: '',
     columns: columns.filter(function (column, index) { return used[index]; }).map(function (column) {
       return { header: column.header };
     }),
@@ -37,16 +38,33 @@ exports.getJumplist = function (id, heading, level, items, term, description, in
     level: level,
     details: [],
     intro: intro,
+    sectionHtml: '',
     columns: [],
     rows: [],
     jumplist: items.map(function (item) {
       return {
         id: item.uid ? common.getHtmlId(item.uid) : '',
         uid: item.uid || '',
+        anchors: [],
         term: toHtml(term(item)),
         description: toHtml(description(item))
       };
     })
+  };
+}
+
+exports.getSection = function (id, heading, level, html) {
+  if (!html) return null;
+  return {
+    id: id,
+    heading: heading,
+    level: level,
+    details: [],
+    intro: '',
+    sectionHtml: html,
+    columns: [],
+    rows: [],
+    jumplist: []
   };
 }
 
@@ -74,6 +92,24 @@ exports.getMembers = function (model) {
 exports.getValue = function (values) {
   if (!Array.isArray(values)) return values || '';
   return values.length > 0 ? values[0].value : '';
+}
+
+exports.formatTypeCode = function (html) {
+  if (!html) return '';
+  var marked = html.split(/(<[^>]+>)/).map(function (part) {
+    if (part.charAt(0) === '<') return part;
+    return part.replace(/\((?!\))/g, '(\u0001').replace(/([,:]) /g, '$1\u0002').replace(/ (-&gt;) /g, '\u0002$1 ');
+  }).join('');
+  var parts = marked.split(/([\u0001\u0002])/);
+  return '<code class="signature">' + parts.map(function (part) {
+    if (part === '\u0001') return '<wbr>';
+    if (part === '\u0002') return ' ';
+    return part ? '<span class="text-nowrap">' + part + '</span>' : '';
+  }).join('') + '</code>';
+}
+
+exports.formatName = function (name) {
+  return '<span class="signature-name">' + name + '</span>';
 }
 
 exports.escapeHtml = function (text) {

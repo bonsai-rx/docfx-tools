@@ -1,10 +1,22 @@
-<h1 id="{{id}}" data-uid="{{uid}}" class="text-break">{{#shortTitle}}{{shortTitle}}{{/shortTitle}}{{^shortTitle}}{{#title}}{{title}}{{/title}}{{^title}}{{>partials/title}}{{/title}}{{/shortTitle}}{{#node}}<img class="workflow-node" src="{{image}}" alt=""><a class="btn border-0 workflow-copy" href="{{workflow}}" title="{{label}}" aria-label="{{label}}"><i class="bi bi-clipboard"></i></a>{{/node}}</h1>
+<h1 id="{{id}}" data-uid="{{uid}}" class="text-break">{{#shortTitle}}{{shortTitle}}{{/shortTitle}}{{^shortTitle}}{{#title}}{{title}}{{/title}}{{^title}}{{>partials/title}}{{/title}}{{/shortTitle}}{{#node}}<img class="workflow-node" src="{{image}}" alt=""><a class="btn border-0 workflow-copy" href="{{workflow}}" title="{{label}}" aria-label="{{label}}"><i class="bi bi-clipboard"></i></a>{{/node}}{{#sourceurl}}<a class="header-action link-secondary" title="View source" href="{{sourceurl}}"><i class="bi bi-code-slash"></i></a>{{/sourceurl}}</h1>
 {{#aliases}}
 <span id="{{id}}" data-uid="{{uid}}"></span>
 {{/aliases}}
+{{#headerDetails.0}}
+<div class="facts text-secondary">
+{{/headerDetails.0}}
+{{#headerDetails}}
+  <dl><dt>{{term}}</dt><dd>{{{description}}}</dd></dl>
+{{/headerDetails}}
+{{#headerDetails.0}}
+</div>
+{{/headerDetails.0}}
 {{#declaration}}
 <p class="declaration">{{{declaration}}}</p>
 {{/declaration}}
+{{#codeDeclaration}}
+<pre><code class="lang-{{language}}">{{code}}</code></pre>
+{{/codeDeclaration}}
 <div class="markdown summary">{{{summary}}}</div>
 
 {{#details.0}}
@@ -21,10 +33,13 @@
 {{>partials/uref/conceptual}}
 {{/conceptualFirst}}
 {{#tables}}
-<h{{level}} class="section" id="{{id}}">{{heading}}</h{{level}}>
+<h{{level}} class="section" id="{{id}}">{{heading}}{{#sourceHref}}<a class="header-action link-secondary" title="View source" href="{{sourceHref}}"><i class="bi bi-code-slash"></i></a>{{/sourceHref}}</h{{level}}>
 {{#intro}}
 <p>{{{intro}}}</p>
 {{/intro}}
+{{#sectionHtml}}
+<div class="markdown">{{{sectionHtml}}}</div>
+{{/sectionHtml}}
 {{#columns.0}}
 <table class="table table-bordered table-condensed">
   <thead>
@@ -47,7 +62,7 @@
 {{/columns.0}}
 {{#jumplist}}
 <dl class="jumplist">
-  <dt id="{{id}}" data-uid="{{uid}}">{{{term}}}</dt>
+  <dt id="{{id}}" data-uid="{{uid}}">{{#anchors}}<a id="{{id}}" data-uid="{{uid}}"></a>{{/anchors}}{{{term}}}</dt>
   <dd>{{{description}}}</dd>
 </dl>
 {{/jumplist}}

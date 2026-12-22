@@ -1,24 +1,10 @@
 var { getTable } = require('./UniversalReference.helpers.js');
+var { getTransforms } = require('./extension.helpers.js');
 var suffix = 'UniversalReferenceTransform';
-var transforms = null;
-
-var getTransforms = function (model) {
-  if (transforms === null) {
-    var tokens = model.__global || {};
-    transforms = Object.keys(tokens).filter(function (key) {
-      return key.length > suffix.length && key.slice(-suffix.length) === suffix;
-    }).map(function (key) {
-      var transform = require('./' + tokens[key]);
-      if (!transform) throw new Error('Cannot find ' + tokens[key] + ', registered as ' + key + ' in token.json.');
-      return transform;
-    });
-  }
-  return transforms;
-}
 
 exports.preTransform = function (model) {
   model.yamlmime = 'ManagedReference';
-  getTransforms(model).forEach(function (transform) {
+  getTransforms(model, suffix).forEach(function (transform) {
     if (transform.preTransform) model = transform.preTransform(model);
   });
   return model;
@@ -97,7 +83,7 @@ exports.postTransform = function (model) {
     }
   }
 
-  getTransforms(model).forEach(function (transform) {
+  getTransforms(model, suffix).forEach(function (transform) {
     if (transform.postTransform) model = transform.postTransform(model);
   });
 

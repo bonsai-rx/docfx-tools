@@ -1,4 +1,10 @@
-var { getJumplist, getDetails, formatDetails, getMembers, getValue } = require('./UniversalReference.helpers.js');
+var { getJumplist, getDetails, formatDetails, formatTypeCode, formatName, getMembers, getValue, escapeHtml } = require('./UniversalReference.helpers.js');
+
+var keywordTypes = {
+  bool: 'System.Boolean', byte: 'System.Byte', sbyte: 'System.SByte', short: 'System.Int16', ushort: 'System.UInt16',
+  int: 'System.Int32', uint: 'System.UInt32', long: 'System.Int64', ulong: 'System.UInt64', float: 'System.Single',
+  double: 'System.Double', decimal: 'System.Decimal', char: 'System.Char', string: 'System.String', object: 'System.Object'
+};
 
 exports.preTransform = function (model) {
   var operator = model.bonsai && model.bonsai.operator;
@@ -13,16 +19,19 @@ exports.preTransform = function (model) {
       } : null,
       shortTitle: operator.typeParameters ? operator.name : '',
       declaration: formatDeclaration(operator),
-      details: getDetails({
-        'Namespace': operator.namespace,
-        'Category': operator.category,
+      headerDetails: getDetails({
+        'Namespace': { html: operator.namespace ? '<xref uid="' + operator.namespace + '"/>' : '' },
         'Package': operator.package,
+        'Category': operator.category
+      }),
+      details: getDetails({
         'Default property': { code: operator.defaultProperty },
         'Visualizer': { code: operator.visualizer }
       }),
       tables: [
+        getTypeParameterList(model),
         getJumplist('properties', 'Properties', 2, members.filter(function (member) { return member.bonsai.property; }), getPropertyTerm, getPropertyDescription, ''),
-        getOverloadTable(model.uid, operator, members.filter(function (member) { return member.bonsai.overload; }))
+        getOverloadTable(model.uid, operator, getOverloads(model, members))
       ].filter(function (table) { return table; }),
       conceptualHeading: 'Usage',
       conceptualFirst: true
@@ -34,15 +43,105 @@ exports.preTransform = function (model) {
 
 var parameterCounts = ['no parameters', 'one parameter', 'two parameters'];
 
+function getOverloads(model, members) {
+  var overloads = members.filter(function (member) { return member.bonsai.overload; });
+  return overloads.length > 0 ? overloads : getDeclaredOverloads(model);
+}
+
+function getDeclaredOverloads(model) {
+  var declared = model.overloads;
+  if (Array.isArray(declared) && declared[0] && declared[0].lang) declared = declared[0].value;
+  if (!Array.isArray(declared)) return [];
+  return declared.map(function (entry) {
+    var typeParameters = (entry.typeParameters || []).map(function (parameter) {
+      return typeof parameter === 'string' ? { id: parameter } : parameter;
+    });
+    return {
+      uid: '',
+      summary: entry.summary ? '<p>' + escapeHtml(entry.summary) + '</p>' : '',
+      syntax: {
+        typeParameters: typeParameters.map(function (parameter) {
+          return { id: parameter.id, description: parameter.description ? '<p>' + escapeHtml(parameter.description) + '</p>' : '' };
+        })
+      },
+      bonsai: { overload: parseSignature(String(entry.signature || ''), typeParameters.map(function (parameter) { return parameter.id; })) }
+    };
+  });
+}
+
+function parseSignature(text, typeParameters) {
+  var tokens = text.match(/->|new\(\)|\[\]|[A-Za-z_][\w.]*|[<>(),:?]/g) || [];
+  var position = 0;
+  var peek = function () { return tokens[position]; };
+  var next = function () { return tokens[position++]; };
+  var expect = function (token) {
+    if (next() !== token) throw new Error('Invalid overload signature "' + text + '": expected "' + token + '".');
+  };
+  var list = function (item, end) {
+    var items = [];
+    if (peek() === end) return items;
+    items.push(item());
+    while (peek() === ',') {
+      next();
+      items.push(item());
+    }
+    return items;
+  };
+  var type = function () {
+    var name = next();
+    if (!name || !/^[A-Za-z_]/.test(name)) throw new Error('Invalid overload signature "' + text + '": expected a type.');
+    var typeArguments = [];
+    if (peek() === '<') {
+      next();
+      typeArguments = list(type, '>');
+      expect('>');
+    }
+    var suffix = '';
+    while (peek() === '[]' || peek() === '?') suffix += next();
+    var reference = { name: name };
+    if (typeParameters.indexOf(name) >= 0) reference.typeParameter = true;
+    else if (Object.prototype.hasOwnProperty.call(keywordTypes, name)) reference.uid = keywordTypes[name];
+    else if (name.indexOf('.') >= 0) {
+      reference.name = name.slice(name.lastIndexOf('.') + 1);
+      reference.uid = name + (typeArguments.length > 0 ? '`' + typeArguments.length : '');
+    }
+    if (typeArguments.length > 0) reference.arguments = typeArguments;
+    if (suffix) reference.suffix = suffix;
+    return reference;
+  };
+  var name = next();
+  expect('(');
+  var parameters = list(function () { return { type: type() }; }, ')');
+  expect(')');
+  expect('->');
+  var returns = type();
+  var constraints = [];
+  while (peek() === 'where') {
+    next();
+    var typeParameter = next();
+    expect(':');
+    constraints.push({
+      typeParameter: typeParameter,
+      constraints: list(function () {
+        var keyword = peek();
+        if (keyword === 'class' || keyword === 'struct' || keyword === 'new()') return { name: next() };
+        return type();
+      }, '')
+    });
+  }
+  if (position < tokens.length) throw new Error('Invalid overload signature "' + text + '": unexpected "' + peek() + '".');
+  return { name: name, sequence: true, parameters: parameters, returns: returns, constraints: constraints };
+}
+
 function getOverloadTable(uid, operator, overloads) {
   if (overloads.length > 0) {
     var sequences = overloads.every(function (item) { return item.bonsai.overload.sequence; });
     return getJumplist('overloads', 'Overloads', 2, overloads, function (item) {
       var overload = item.bonsai.overload;
-      return { html: formatTypeCode(formatSignature(overload) + ': ' + getTypeLink(overload.returns) + formatConstraints(overload.constraints)) };
+      return { html: formatTypeCode(formatSignature(overload) + ' -&gt; ' + getTypeLink(overload.returns) + formatConstraints(overload.constraints)) };
     }, function (item) {
-      return { html: item.summary };
-    }, sequences ? 'Each parameter is a sequence of the type shown, and each overload returns a sequence of the type shown.' : '');
+      return { html: (item.summary || '') + formatTypeParameters(getTypeParameters(item)) };
+    }, sequences ? 'Each overload maps sequences of the types left of <code>-&gt;</code> to a sequence of the type on the right.' : '');
   }
   if (operator.builder) {
     return {
@@ -51,11 +150,32 @@ function getOverloadTable(uid, operator, overloads) {
       level: 2,
       details: [],
       intro: operator.subject ? formatSubjectIntro(uid, operator) : formatBuilderIntro(operator),
+      sectionHtml: '',
       columns: [],
       rows: []
     };
   }
   return null;
+}
+
+function getTypeParameterList(model) {
+  return getJumplist('typeparameters', 'Type parameters', 2, getTypeParameters(model), function (parameter) {
+    return { html: formatTypeCode('<var>' + parameter.id + '</var>') };
+  }, function (parameter) {
+    return { html: parameter.description || '' };
+  }, '');
+}
+
+function getTypeParameters(item) {
+  var syntax = getValue(item.syntax);
+  return (syntax && syntax.typeParameters) || [];
+}
+
+function formatTypeParameters(parameters) {
+  if (parameters.length === 0) return '';
+  return '<dl class="jumplist">' + parameters.map(function (parameter) {
+    return '<dt>' + formatTypeCode('<var>' + parameter.id + '</var>') + '</dt><dd>' + (parameter.description || '') + '</dd>';
+  }).join('') + '</dl>';
 }
 
 function formatSubjectIntro(uid, operator) {
@@ -94,12 +214,17 @@ function formatBuilderIntro(operator) {
 
 function formatDeclaration(operator) {
   var typeParameters = (operator.typeParameters || []).map(function (name) { return '<var>' + name + '</var>'; });
-  var bases = (operator['base'] ? [operator['base']] : []).concat(operator.interfaces || []).map(getTypeLink);
-  if (bases.length === 0 && typeParameters.length === 0) return '';
-  return formatTypeCode(formatName(operator.name)
+  var bases = (operator['base'] ? [operator['base']] : []).concat(operator.interfaces || []).map(function (type) {
+    return getTypeLink(type.name === operator.name && type.uid ? qualifyType(type) : type);
+  });
+  return formatTypeCode('class ' + formatName(operator.name)
     + (typeParameters.length > 0 ? '&lt;' + typeParameters.join(', ') + '&gt;' : '')
     + (bases.length > 0 ? ' : ' + bases.join(', ') : '')
     + formatConstraints(operator.constraints));
+}
+
+function qualifyType(type) {
+  return { name: type.uid.replace(/`\d+$/, ''), uid: type.uid, arguments: type.arguments, suffix: type.suffix };
 }
 
 function formatConstraints(constraints) {
@@ -113,10 +238,6 @@ function formatSignature(overload) {
     return (parameter.params ? 'params ' : '') + getTypeLink(parameter.type);
   });
   return formatName(overload.name) + '(' + parameters.join(', ') + ')';
-}
-
-function formatName(name) {
-  return '<span class="signature-name">' + name + '</span>';
 }
 
 function formatArity(minimum, maximum) {
@@ -135,8 +256,7 @@ function getPropertyDescription(item) {
     'Default': { code: property['default'] },
     'Range': formatRange(property.range),
     'Editor': { html: property.editor ? '<code class="signature">' + getTypeLink(property.editor) + '</code>' : '' },
-    'Converter': { html: property.converter ? '<code class="signature">' + getTypeLink(property.converter) + '</code>' : '' },
-    'Category': property.category
+    'Converter': { html: property.converter ? '<code class="signature">' + getTypeLink(property.converter) + '</code>' : '' }
   })) };
 }
 
@@ -145,16 +265,6 @@ function formatRange(range) {
   if (!range.maximum) return 'At least ' + range.minimum;
   if (!range.minimum) return 'At most ' + range.maximum;
   return range.minimum + ' to ' + range.maximum;
-}
-
-function formatTypeCode(html) {
-  if (!html) return '';
-  var parts = html.replace(/\((?!\))/g, '(\u0001').replace(/([,:]) /g, '$1\u0002').split(/([\u0001\u0002])/);
-  return '<code class="signature">' + parts.map(function (part) {
-    if (part === '\u0001') return '<wbr>';
-    if (part === '\u0002') return ' ';
-    return part ? '<span class="text-nowrap">' + part + '</span>' : '';
-  }).join('') + '</code>';
 }
 
 function getTypeLink(type) {
