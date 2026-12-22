@@ -9,13 +9,12 @@ Each package is loaded statically by griffe and is never imported. Its public AP
 documented under the path of its package, so a class re-exported from a submodule has a single
 page.
 
-Docstrings are read in the Google style. A backticked name links to its page when it resolves
-to an object documented by the packages, and mkdocstrings cross-references such as
-[text][path] link to the object at the specified path.
+Docstrings are read in the Google style. A backticked name or a Sphinx role such as
+:class:`name` links to its page when it resolves to an object documented by the packages, and
+mkdocstrings cross-references such as [text][path] link to the object at the specified path.
 
-The table of contents has a node for each package, with its classes below it. For a single
-package, --flat-toc lists the classes alone, to include the reference in another table of
-contents.
+The table of contents has a namespace node for each package that contains its classes and
+enums.
 
 All arguments are optional, and the script can run from any folder of the repository. Search
 paths and the output folder are relative to the repository root, and source links point to the
@@ -44,6 +43,7 @@ import griffe
 import yaml
 
 LANG = "python"
+SPHINX_ROLE = re.compile(r":(?:py:)?(?:class|meth|func|attr|mod|obj|data|exc|const):`(~?)\.?([^`<]+?)(?:\s*<([^`>]+)>)?`")
 
 
 class Generator:
@@ -104,7 +104,7 @@ class Generator:
         return self.uids.get(path, path)
 
     def markdown(self, text, scope=None):
-        """Links backticked names and mkdocstrings cross-references to their uids."""
+        """Links backticked names, Sphinx roles and mkdocstrings cross-references to their uids."""
         if not text:
             return None
         parts = re.split(r"(```.*?```)", text, flags=re.S)
@@ -115,21 +115,34 @@ class Generator:
                 lambda m: f"[{m.group(1)}](xref:{self.uid_of(m.group(2) or m.group(1).strip('`'))})",
                 part,
             )
+            part = SPHINX_ROLE.sub(lambda m: self.role_link(m, scope), part)
             part = re.sub(r"(?<![`\[])`([A-Za-z_][\w.]*)`(?![`\]])", lambda m: self.code_link(m, scope), part)
             parts[index] = part
         return "".join(parts)
 
-    def code_link(self, match, scope):
-        name = match.group(1)
+    def resolve(self, name, scope):
+        """Returns the uid of a name documented by the packages, or None."""
         candidates = [name, f"{self.package.path}.{name}"]
         if scope is not None:
             candidates.insert(0, f"{scope}.{name}")
         for candidate in candidates:
             if candidate in self.objects:
-                return f"[`{name}`](xref:{self.uid_of(self.objects[candidate].path)})"
+                return self.uid_of(self.objects[candidate].path)
             if candidate in self.uids.values():
-                return f"[`{name}`](xref:{candidate})"
-        return match.group(0)
+                return candidate
+        return None
+
+    def code_link(self, match, scope):
+        name = match.group(1)
+        uid = self.resolve(name, scope)
+        return f"[`{name}`](xref:{uid})" if uid else match.group(0)
+
+    def role_link(self, match, scope):
+        short, text, target = match.groups()
+        path = (target or text).strip().lstrip("~.")
+        label = text.strip() if target else (path.rpartition(".")[2] if short else path)
+        uid = self.resolve(path, scope)
+        return f"[`{label}`](xref:{uid})" if uid else f"`{label}`"
 
     def type_uid(self, annotation):
         """Returns the uid of an annotation, and adds a reference for a composite one."""
@@ -264,6 +277,8 @@ class Generator:
             if obj.value is not None and not instance_only:
                 text += f" = {obj.value}"
             syntax["content"] = text
+            if obj.annotation is not None:
+                syntax["return"] = {"type": [self.type_uid(obj.annotation)]}
         elif obj.is_class:
             bases = ", ".join(str(base) for base in obj.bases)
             syntax["content"] = f"class {obj.name}({bases})" if bases else f"class {obj.name}"
@@ -353,11 +368,13 @@ class Generator:
             item["children"] = children
         return {"items": [item, *members], "references": list(self.references.values())}
 
-    def toc(self, flat=False):
-        classes = [{"uid": uid, "name": obj.name} for uid, obj in self.objects.items() if obj.is_class]
-        if flat:
-            return classes
-        return [{"uid": self.package.path, "name": self.package.path, "items": classes}]
+    def toc(self):
+        classes = [
+            {"uid": uid, "name": obj.name, "type": "Enum" if self.is_enum(obj) else "Class"}
+            for uid, obj in self.objects.items()
+            if obj.is_class
+        ]
+        return [{"uid": self.package.path, "name": self.package.path, "type": "Namespace", "items": classes}]
 
     def write(self, output):
         output = Path(output)
@@ -540,12 +557,6 @@ def main():
         help="Additional Sphinx inventory for linking type names. Can be repeated. Adds to the "
         "inventories listed in [tool.docfx-tools] and to the inventory of the Python standard library.",
     )
-    parser.add_argument(
-        "--flat-toc",
-        action="store_true",
-        help="List the classes of a single package as the top-level items of the table of contents, "
-        "without a node for the package.",
-    )
     args = parser.parse_args()
 
     root = Path(args.repo_root) if args.repo_root else find_root()
@@ -557,8 +568,6 @@ def main():
     package_names = args.packages or settings.get("package") or find_packages(root, search_paths)
     if isinstance(package_names, str):
         package_names = [package_names]
-    if args.flat_toc and len(package_names) > 1:
-        raise SystemExit(f"--flat-toc requires a single package, found {', '.join(package_names)}.")
 
     inventory = {}
     for url in [PYTHON_INVENTORY, *settings.get("inventories", []), *args.inventory]:
@@ -570,7 +579,7 @@ def main():
     for generator in generators:
         generator.collect()
     pages = [page for generator in generators for page in generator.write(output)]
-    write_toc(output, [item for generator in generators for item in generator.toc(args.flat_toc)])
+    write_toc(output, [item for generator in generators for item in generator.toc()])
     print(f"Wrote {len(pages)} pages for {', '.join(package_names)} to {output}", file=sys.stderr)
 
 

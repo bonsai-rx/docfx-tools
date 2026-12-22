@@ -33,7 +33,7 @@
 {{>partials/uref/conceptual}}
 {{/conceptualFirst}}
 {{#tables}}
-<h{{level}} class="section" id="{{id}}">{{heading}}{{#sourceHref}}<a class="header-action link-secondary" title="View source" href="{{sourceHref}}"><i class="bi bi-code-slash"></i></a>{{/sourceHref}}</h{{level}}>
+<h{{level}} class="section" id="{{id}}"{{#headingUid}} data-uid="{{headingUid}}"{{/headingUid}}>{{heading}}{{#sourceHref}}<a class="header-action link-secondary" title="View source" href="{{sourceHref}}"><i class="bi bi-code-slash"></i></a>{{/sourceHref}}</h{{level}}>
 {{#intro}}
 <p>{{{intro}}}</p>
 {{/intro}}

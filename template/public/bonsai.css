@@ -50,6 +50,15 @@ article dl.jumplist > dd {
   margin-left: 1rem;
 }
 
+article h3.section {
+  font-weight: 400;
+}
+
+article .section:has(> .header-action) {
+  position: relative;
+  padding-right: 1.6rem;
+}
+
 .wrap-right > p > img,
 .wrap-right > p > a > img {
   max-width: 50%;

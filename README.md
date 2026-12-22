@@ -82,7 +82,7 @@ Then add the API reference to the top-level `toc.yml`:
   href: ../artifacts/docs/python/
 ```
 
-The script documents every package placed under the search paths, unless the packages are specified as arguments or in `[tool.docfx-tools]`. Packages of a project that declares a `Private ::` classifier, such as `Private :: Do Not Upload`, are left out. The generated table of contents has a node for each package, with its classes below it.
+The script documents every package placed under the search paths, unless the packages are specified as arguments or in `[tool.docfx-tools]`. Packages of a project that declares a `Private ::` classifier, such as `Private :: Do Not Upload`, are left out. The generated table of contents has a node for each package that contains its classes and enums.
 
 ### Generating an operator reference
 
