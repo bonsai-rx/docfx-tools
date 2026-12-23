@@ -37,6 +37,15 @@
 {{#intro}}
 <p>{{{intro}}}</p>
 {{/intro}}
+{{#details.0}}
+<div class="text-secondary d-flex flex-wrap column-gap-4">
+{{/details.0}}
+{{#details}}
+  <dl><div><dt>{{term}}</dt><dd>{{{description}}}</dd></div></dl>
+{{/details}}
+{{#details.0}}
+</div>
+{{/details.0}}
 {{#sectionHtml}}
 <div class="markdown">{{{sectionHtml}}}</div>
 {{/sectionHtml}}

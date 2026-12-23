@@ -98,6 +98,8 @@ Each page shows the node of its operator next to the title, with a button copyin
 .\bonsai-docfx\scripts\Export-Image.ps1 "..\artifacts\bin\PackageName\release_net472" -workflowPath "..\artifacts\docs\operators"
 ```
 
+Each page also links to the source code of its operator when the assembly is built with a portable PDB and Source Link.
+
 Include the generated pages in the `build.content` section of `docfx.json`, and the node workflows and images in the `build.resource` section:
 
 ```json
@@ -130,10 +132,8 @@ The script also lists the operators of each namespace on its namespace page. Inc
 Then add the generated table of contents and the C# API to a section of the site, for example in a `reference/toc.yml`, and include the generated list of operators in the `index.md` page opening the section:
 
 ```yml
-- name: Operators
-  href: ../../artifacts/docs/operators/toc.yml
-- name: C# API
-  href: ../../artifacts/docs/api/toc.yml
+- href: ../../artifacts/docs/operators/toc.yml
+- href: ../../artifacts/docs/api/toc.yml
 ```
 
 ```md
@@ -142,7 +142,17 @@ Then add the generated table of contents and the C# API to a section of the site
 [!INCLUDE [](../../artifacts/docs/operators/operators.md)]
 ```
 
-The template merges the namespaces of both into a single tree, without the names of the two entries. Each namespace opens its namespace page, with its operators, classes, structs and other types in a group for each kind. The list of operators has a heading for each namespace.
+The template merges the namespaces of both into a single tree. Each namespace opens its namespace page, with its operators, classes, structs and other types in a group for each kind. The list of operators has a heading for each namespace.
+
+To keep the namespaces of different languages apart, add an entry with only a name before the entries of each language. Each of these entries is shown as a label, and namespaces are merged only with others under the same label:
+
+```yml
+- name: Bonsai
+- href: ../../artifacts/docs/operators/toc.yml
+- href: ../../artifacts/docs/api/toc.yml
+- name: Python
+- href: ../../artifacts/docs/python/toc.yml
+```
 
 The generated `filter.yml` excludes the C# pages of the documented operators, followed by the rules of the filter specified with `--filter`. Run the script before `docfx metadata`, and use the generated filter in the `metadata` section of `docfx.json`:
 
@@ -223,7 +233,7 @@ model.tableReference = {
 };
 ```
 
-Each table is rendered with a section heading of the specified `level`, followed by the `intro` paragraph and the `sectionHtml` fragment, each when it is not empty. A row with a non-empty `uid` becomes the anchor of that UID, so links to it resolve. Every table and row has to define all of its properties, even when empty, since a missing value is looked up on the enclosing objects instead.
+Each table is rendered with a section heading of the specified `level`, followed by the `intro` paragraph, a row of `details` with the same form as on the page, and the `sectionHtml` fragment, each when it is not empty. A row with a non-empty `uid` becomes the anchor of that UID, so links to it resolve. Every table and row has to define all of its properties, even when empty, since a missing value is looked up on the enclosing objects instead.
 
 A section can list its entries instead of tabulating them, with a `jumplist` of objects with `id`, `uid`, `term` and `description`, each rendered as a term followed by its description. The term becomes the anchor of the UID, as a table row does.
 

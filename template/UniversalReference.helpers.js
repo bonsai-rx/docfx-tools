@@ -112,6 +112,30 @@ exports.formatName = function (name) {
   return '<span class="signature-name">' + name + '</span>';
 }
 
+exports.formatCodeReferences = function (value) {
+  if (typeof value === 'string') {
+    if (value.indexOf('<xref href=') < 0 && value.indexOf(languageReference) < 0) return value;
+    return value.replace(codeReferencePattern, function (match, offset, html) {
+      return html.slice(Math.max(offset - 6, 0), offset) === '<code>' ? match : '<code>' + match + '</code>';
+    });
+  }
+  if (Array.isArray(value)) {
+    for (var i = 0; i < value.length; i++) value[i] = exports.formatCodeReferences(value[i]);
+  } else if (value && typeof value === 'object') {
+    Object.keys(value).forEach(function (key) {
+      if (key !== '__global') value[key] = exports.formatCodeReferences(value[key]);
+    });
+  }
+  return value;
+}
+
+var languageReference = 'https://learn.microsoft.com/dotnet/csharp/language-reference/';
+var codeReferencePattern = new RegExp([
+  '<xref href="[^"]*"(?![^>]*data-raw-source)[^>]*>\\s*</xref>',
+  '<xref href="[^"]*"(?![^>]*data-raw-source)[^>]*/>',
+  '<a href="' + languageReference.replace(/[./]/g, '\\$&') + '[^"]*">[^<]*</a>'
+].join('|'), 'g');
+
 exports.escapeHtml = function (text) {
   return String(text)
     .replace(/&/g, '&amp;')

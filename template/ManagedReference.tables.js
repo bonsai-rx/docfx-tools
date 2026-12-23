@@ -1,5 +1,5 @@
 var common = require('./common.js');
-var { getJumplist, getTable, getSection, getDetails, formatTypeCode, formatName, getValue, escapeHtml } = require('./UniversalReference.helpers.js');
+var { getJumplist, getTable, getSection, getDetails, formatTypeCode, formatName, formatCodeReferences, getValue, escapeHtml } = require('./UniversalReference.helpers.js');
 
 var typeKinds = ['class', 'struct', 'interface', 'enum', 'delegate'];
 var memberKinds = ['constructor', 'field', 'property', 'method', 'event', 'operator'];
@@ -18,6 +18,7 @@ var sections = {
   inEnum: 'Enums',
   inDelegate: 'Delegates'
 };
+var memberSections = { field: 'inField', property: 'inProperty', method: 'inMethod', event: 'inEvent', operator: 'inOperator' };
 var valueHeadings = { property: 'Value', field: 'Value', event: 'Type' };
 var modifierWords = ['public', 'protected', 'internal', 'private', 'static', 'abstract', 'virtual', 'override', 'sealed',
   'readonly', 'const', 'new', 'extern', 'unsafe', 'volatile', 'async', 'required', 'event', 'delegate', 'implicit', 'explicit'];
@@ -27,6 +28,7 @@ function getValueHeading(kind) {
 }
 
 exports.postTransform = function (model) {
+  formatCodeReferences(model);
   var kind = (model.type || '').toLowerCase();
   var reference = null;
   if (kind === 'namespace') reference = getNamespaceReference(model);
@@ -53,13 +55,14 @@ function getNamespaceReference(model) {
 function getTypeReference(model, kind) {
   var name = getValue(model.name);
   var typeParameters = getTypeParameters(model.syntax);
+  var linked = model._splitReference || (model.children || []).length === 0;
   var tables = kind === 'delegate'
     ? getSignatureSections(model, kind, typeParameters, 2)
     : [getJumplist('typeparameters', 'Type parameters', 2, (model.syntax && model.syntax.typeParameters) || [], function (parameter) {
       return { html: formatTypeCode(formatTypeParameter(parameter.id)) };
-    }, getDescription, '')].concat((model.children || []).map(function (group) {
+    }, getDescription, '')].concat((linked ? getMemberGroups(model) : model.children || []).map(function (group) {
       if (kind === 'enum' && group.typePropertyName === 'inField') return getValuesTable(group);
-      return model._splitReference ? getLinkList(group, typeParameters, formatMemberLink) : getMemberList(group, typeParameters);
+      return linked ? getLinkList(group, typeParameters, formatMemberLink) : getMemberList(group, typeParameters);
     }));
   return {
     shortTitle: stripTypeArguments(name),
@@ -85,8 +88,13 @@ function getMemberReference(model, kind) {
   if (overloads.length === 0) return null;
   var nameWithType = getValue(model.nameWithType) || getValue(model.name);
   var typeParameters = getTypeArguments(nameWithType.slice(0, Math.max(nameWithType.lastIndexOf('.'), 0)));
+  var shortTitle = stripTypeArguments(nameWithType);
+  if (kind === 'constructor') {
+    var typeName = shortTitle.replace(/\(.*$/, '');
+    shortTitle = typeName.slice(0, Math.max(typeName.lastIndexOf('.'), 0)) + ' constructor';
+  }
   var reference = {
-    shortTitle: stripTypeArguments(nameWithType),
+    shortTitle: shortTitle,
     headerDetails: getHeaderDetails(model),
     details: [],
     tables: [],
@@ -163,6 +171,78 @@ function getExtensionMethods(model) {
   }, '');
 }
 
+function getMemberGroups(model) {
+  var order = Object.keys(sections);
+  var shortName = stripTypeArguments(getValue(model.name));
+  var groups = (model.children || []).map(function (group) {
+    return { id: group.id, typePropertyName: group.typePropertyName, children: group.children || [], inherited: [] };
+  });
+  (model.inheritedMembers || []).forEach(function (member) {
+    var base = getDeclaringType(member);
+    if (/^(System|Microsoft)\./.test(base)) return;
+    var typePropertyName = memberSections[getInheritedKind(member)];
+    var group = groups.filter(function (candidate) { return candidate.typePropertyName === typePropertyName; })[0];
+    if (!group) {
+      group = { id: sections[typePropertyName].toLowerCase(), typePropertyName: typePropertyName, children: [], inherited: [] };
+      groups.push(group);
+    }
+    group.inherited.push({
+      uid: member.definition || member.uid,
+      name: member.name,
+      summary: appendInheritedFrom(member.summary || '', base, shortName)
+    });
+  });
+  groups.forEach(function (group) {
+    group.children = mergeByName(group.children, group.inherited.sort(function (left, right) {
+      return compareNames(getValue(left.name), getValue(right.name));
+    }));
+  });
+  return groups.sort(function (left, right) {
+    return order.indexOf(left.typePropertyName) - order.indexOf(right.typePropertyName);
+  });
+}
+
+function getDeclaringType(member) {
+  if (!member.definition) return getTypeUid(member.parent || '');
+  var name = member.definition.replace(/\(.*$/, '');
+  return name.slice(0, name.lastIndexOf('.'));
+}
+
+function getInheritedKind(member) {
+  var kind = (member.type || '').toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(memberSections, kind)) return kind;
+  var name = getValue(member.name);
+  return name.indexOf('(') >= 0 && name.indexOf('this[') !== 0 ? 'method' : 'property';
+}
+
+function appendInheritedFrom(summary, base, shortName) {
+  var baseName = base.slice(base.lastIndexOf('.') + 1).replace(/`\d+$/, '');
+  var link = baseName === shortName ? formatQualifiedLink(base) : '<xref uid="' + escapeHtml(base) + '"/>';
+  var note = '(Inherited from <code>' + link + '</code>)';
+  var end = summary.lastIndexOf('</p>');
+  if (end < 0) return summary + '<p>' + note + '</p>';
+  return summary.slice(0, end).replace(/\s+$/, '') + ' ' + note + summary.slice(end);
+}
+
+function mergeByName(declared, inherited) {
+  var merged = [];
+  var next = 0;
+  declared.forEach(function (item) {
+    while (next < inherited.length && compareNames(getValue(inherited[next].name), getValue(item.name)) < 0) {
+      merged.push(inherited[next++]);
+    }
+    merged.push(item);
+  });
+  return merged.concat(inherited.slice(next));
+}
+
+function compareNames(left, right) {
+  var a = left.toLowerCase();
+  var b = right.toLowerCase();
+  if (a !== b) return a < b ? -1 : 1;
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 function getDescription(entry) {
   return { html: entry.description || '' };
 }
@@ -215,7 +295,9 @@ function formatDeclaration(model, kind, name, typeParameters) {
   var direct = inheritance[inheritance.length - 1];
   var shortName = stripTypeArguments(name);
   var bases = (direct && implicitBases.indexOf(direct.uid) < 0 ? [direct] : [])
-    .concat(Array.isArray(model.implements) ? model.implements : [])
+    .concat((Array.isArray(model.implements) ? model.implements : []).filter(function (type) {
+      return getTypeUid(type).indexOf('System.Runtime.InteropServices._') !== 0;
+    }))
     .map(function (type) {
       return isNamesake(type, shortName) ? formatQualifiedLink(type.uid) : getTypeHtml(type, typeParameters);
     });

@@ -1,4 +1,4 @@
-var { getJumplist, getDetails, formatDetails, formatTypeCode, formatName, getMembers, getValue, escapeHtml } = require('./UniversalReference.helpers.js');
+var { getJumplist, getDetails, formatDetails, formatTypeCode, formatName, formatCodeReferences, getMembers, getValue, escapeHtml } = require('./UniversalReference.helpers.js');
 
 var keywordTypes = {
   bool: 'System.Boolean', byte: 'System.Byte', sbyte: 'System.SByte', short: 'System.Int16', ushort: 'System.UInt16',
@@ -37,6 +37,7 @@ exports.preTransform = function (model) {
       conceptualFirst: true
     };
     model.children = [];
+    formatCodeReferences(model);
   }
   return model;
 }
