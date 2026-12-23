@@ -166,6 +166,14 @@ Property editors and type converters link to their own pages when a cross-refere
       "https://bonsai-rx.org/docs/xrefmap.yml"
 ```
 
+Editors and converters that are not public are shown by name only. An article with the same UID in its front matter can be used to document them, so operator pages link to that article:
+
+```md
+---
+uid: Bonsai.Design.MappingCollectionEditor
+---
+```
+
 #### Declaring the overloads of an expression builder
 
 The types of an expression builder are determined when the workflow is built. An overwrite file for the operator can declare its overloads in the notation of the reference pages, and they replace the generic description of the builder:
@@ -218,7 +226,7 @@ Registered transforms run after the modules declared in this template, following
 
 ### Rendering a page as tables
 
-A transform can render a page as a set of tables by assigning a `tableReference` object to the model. The page keeps its own title, summary, conceptual content and remarks, and any members left in `children` are listed after the tables. Enum pages of the Python API reference use this to list their values, and the operator and C# API pages of this template use it for all of their content.
+A transform can render a page as a set of tables by assigning a `tableReference` object to the model. The page keeps its own title, summary, conceptual content and remarks, and any members left in `children` are listed after the tables. All reference pages of this template use it for all of their content.
 
 ```js
 model.tableReference = {
@@ -233,9 +241,14 @@ model.tableReference = {
 };
 ```
 
-Each table is rendered with a section heading of the specified `level`, followed by the `intro` paragraph, a row of `details` with the same form as on the page, and the `sectionHtml` fragment, each when it is not empty. A row with a non-empty `uid` becomes the anchor of that UID, so links to it resolve. Every table and row has to define all of its properties, even when empty, since a missing value is looked up on the enclosing objects instead.
+Each table starts with a heading at the specified `level`. Below the heading come the `intro` paragraph, a row of `details` and the `sectionHtml` fragment, each shown only when it is not empty, and then the table. A row with a non-empty `uid` becomes the anchor of that UID, so links to it resolve.
 
-A section can list its entries instead of tabulating them, with a `jumplist` of objects with `id`, `uid`, `term` and `description`, each rendered as a term followed by its description. The term becomes the anchor of the UID, as a table row does.
+> [!IMPORTANT]
+> Define every property of each table and row, even when it is empty. A missing property takes the value of the same name from the enclosing object, so a section without `details` would show the details of the page.
+
+A section can list its entries with a `jumplist` of objects with `id`, `uid`, `term` and `description`, each rendered as a term followed by its description. The term of an entry with a non-empty `uid` becomes the anchor of that UID. Its `anchors`, objects with `id` and `uid`, add anchors for more UIDs.
+
+Two optional properties apply to a section: `headingUid` styles its heading as a member heading, and `sourceHref` adds a source code link to its heading.
 
 The `tableReference` object also accepts these optional properties:
 
