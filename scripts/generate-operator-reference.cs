@@ -590,7 +590,7 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
         switch (attribute.ConstructorArguments[0].Value)
         {
             case Type type:
-                return type.IsVisible ? GetTypeReference(type) : null;
+                return GetTypeReference(type);
             case string typeName:
                 var separator = typeName.IndexOf(',');
                 var fullName = (separator >= 0 ? typeName[..separator] : typeName).Trim();
