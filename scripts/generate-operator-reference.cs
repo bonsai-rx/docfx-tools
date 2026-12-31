@@ -625,7 +625,7 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
     IEnumerable<Dictionary<string, object?>> GetProperties(Type type)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
-        var properties = new List<(int Depth, int Token, Dictionary<string, object?> Item)>();
+        var properties = new List<(string Name, Dictionary<string, object?> Item)>();
         foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
             if (property.GetIndexParameters().Length > 0 || property.GetMethod?.IsPublic != true) continue;
@@ -653,7 +653,7 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
             };
 
             var uid = GetUid(type) + "." + property.Name;
-            properties.Add((GetInheritanceDepth(declaringType), property.MetadataToken, Compact(new Dictionary<string, object?>
+            properties.Add((property.Name, Compact(new Dictionary<string, object?>
             {
                 ["uid"] = uid,
                 ["id"] = property.Name,
@@ -667,21 +667,9 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
         }
 
         return properties
-            .OrderBy(property => property.Depth)
-            .ThenBy(property => property.Token)
+            .OrderBy(property => property.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(property => property.Name, StringComparer.Ordinal)
             .Select(property => property.Item);
-    }
-
-    static int GetInheritanceDepth(Type type)
-    {
-        var depth = 0;
-        var baseType = type.BaseType;
-        while (baseType != null)
-        {
-            depth++;
-            baseType = baseType.BaseType;
-        }
-        return depth;
     }
 
     static List<CustomAttributeData> GetPropertyAttributes(PropertyInfo property)
