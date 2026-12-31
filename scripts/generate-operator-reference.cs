@@ -285,6 +285,15 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
         ["Bonsai.Expressions.SubjectBuilder`1"] = (0, 0)
     };
 
+    static readonly HashSet<string> HiddenToolboxTypes = new(StringComparer.Ordinal)
+    {
+        "Bonsai.Expressions.CombinatorBuilder",
+        "Bonsai.Expressions.DisableBuilder",
+        "Bonsai.Expressions.ExternalizedProperty",
+        "Bonsai.Expressions.InspectBuilder",
+        "Bonsai.Expressions.SourceBuilder"
+    };
+
     readonly List<Type> operators = [];
     readonly HashSet<string> namespaces = new(StringComparer.Ordinal);
     readonly Dictionary<string, Dictionary<string, XElement>> documentation = new(StringComparer.OrdinalIgnoreCase);
@@ -465,6 +474,7 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
     static bool IsToolboxOperator(Type type)
     {
         if (!IsOperator(type) || type.ContainsGenericParameters || type.IsAbstract) return false;
+        if (type.Assembly.GetName().Name == "Bonsai.Core" && HiddenToolboxTypes.Contains(type.FullName!)) return false;
         var visible = FindAttribute(type, "System.ComponentModel.DesignTimeVisibleAttribute");
         if (visible != null && !(visible.ConstructorArguments.Count > 0 && (bool)visible.ConstructorArguments[0].Value!)) return false;
         return type.GetConstructor(Type.EmptyTypes) != null;
