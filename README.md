@@ -92,10 +92,10 @@ The `generate-operator-reference.cs` script writes a reference page for each Bon
 dotnet run .\bonsai-docfx\scripts\generate-operator-reference.cs -- --filter filter.yml
 ```
 
-Each page shows the node of its operator next to the title, with a button copying the node into the clipboard. Export the node images with the `Export-Image.ps1` script:
+Each page shows the node of its operator next to the title, with a button copying the node into the clipboard. Export the operator icons with the `Export-Image.ps1` script:
 
 ```ps1
-.\bonsai-docfx\scripts\Export-Image.ps1 "..\artifacts\bin\PackageName\release_net472" -workflowPath "..\artifacts\docs\operators"
+.\bonsai-docfx\scripts\Export-Image.ps1 "..\artifacts\bin\PackageName\release_net472" -workflowPath "..\artifacts\docs\operators" -icon
 ```
 
 Each page also links to the source code of its operator when the assembly is built with a portable PDB and Source Link.
