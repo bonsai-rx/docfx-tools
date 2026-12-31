@@ -42,48 +42,25 @@ function Convert-Svg([string]$svgFile, [switch]$icon)
         $textElement.style = $textElement.style.replace("fill:rgb(0,0,0);", "")
     }
 
-    # remove the operator label from icons
     if ($icon) {
+        # remove the operator label and fit every icon to the outlines of all operator kinds
         foreach ($textElement in @($svgDOM.SelectNodes("//svg:text", $nsmgr))) {
             [void]$textElement.ParentNode.RemoveChild($textElement)
         }
+        Set-SvgViewBox $svgDOM -0.3 2.7 39.4 35.6
     }
-
-    # extend the image to everything drawn, keeping the label area of the exported size
-    $box = Get-SvgViewBox $svgDOM
-    $bounds = Get-SvgBounds $svgDOM
-    $left = [Math]::Min($box.Left, $bounds.Left)
-    $top = [Math]::Min($box.Top, $bounds.Top)
-    $right = [Math]::Max($box.Left + $box.Width, $bounds.Right)
-    $bottom = [Math]::Max($box.Top + $box.Height, $bounds.Bottom)
-    Set-SvgViewBox $svgDOM $left $top ($right - $left) ($bottom - $top)
+    else {
+        # extend the image to everything drawn, keeping the label area of the exported size
+        $box = Get-SvgViewBox $svgDOM
+        $bounds = Get-SvgBounds $svgDOM
+        $left = [Math]::Min($box.Left, $bounds.Left)
+        $top = [Math]::Min($box.Top, $bounds.Top)
+        $right = [Math]::Max($box.Left + $box.Width, $bounds.Right)
+        $bottom = [Math]::Max($box.Top + $box.Height, $bounds.Bottom)
+        Set-SvgViewBox $svgDOM $left $top ($right - $left) ($bottom - $top)
+    }
 
     $svgDOM.Save($svgFile)
-}
-
-function Set-SvgIconBounds([string[]]$svgFiles)
-{
-    $icons = @(foreach ($svgFile in $svgFiles) {
-        $svgDOM = Import-Svg $svgFile
-        $bounds = Get-SvgBounds $svgDOM
-        if ($null -eq $bounds.CenterX) {
-            throw "Cannot find the operator in $svgFile"
-        }
-        [pscustomobject]@{ File = $svgFile; Document = $svgDOM; Bounds = $bounds }
-    })
-
-    if ($icons.Count -eq 0) {
-        return
-    }
-
-    $left = ($icons | ForEach-Object { $_.Bounds.CenterX - $_.Bounds.Left } | Measure-Object -Maximum).Maximum
-    $right = ($icons | ForEach-Object { $_.Bounds.Right - $_.Bounds.CenterX } | Measure-Object -Maximum).Maximum
-    $up = ($icons | ForEach-Object { $_.Bounds.CenterY - $_.Bounds.Top } | Measure-Object -Maximum).Maximum
-    $down = ($icons | ForEach-Object { $_.Bounds.Bottom - $_.Bounds.CenterY } | Measure-Object -Maximum).Maximum
-    foreach ($icon in $icons) {
-        Set-SvgViewBox $icon.Document ($icon.Bounds.CenterX - $left) ($icon.Bounds.CenterY - $up) ($left + $right) ($up + $down)
-        $icon.Document.Save($icon.File)
-    }
 }
 
 function Get-SvgViewBox([System.Xml.XmlDocument]$svgDOM)
@@ -114,9 +91,6 @@ function Get-SvgBounds([System.Xml.XmlDocument]$svgDOM)
         Top = [double]::PositiveInfinity
         Right = [double]::NegativeInfinity
         Bottom = [double]::NegativeInfinity
-        CenterX = $null
-        CenterY = $null
-        Area = 0.0
     }
 
     $root = $svgDOM.DocumentElement
@@ -214,14 +188,6 @@ function Add-SvgElementBounds($bounds, $element, [double[]]$transform)
     $bounds.Right = [Math]::Max($bounds.Right, $right)
     $bounds.Top = [Math]::Min($bounds.Top, $top)
     $bounds.Bottom = [Math]::Max($bounds.Bottom, $bottom)
-
-    # the shape with the largest extent is the body of the operator
-    $area = ($right - $left) * ($bottom - $top)
-    if ($area -gt $bounds.Area) {
-        $bounds.Area = $area
-        $bounds.CenterX = ($left + $right) / 2
-        $bounds.CenterY = ($top + $bottom) / 2
-    }
 }
 
 function Get-SvgTransform([System.Xml.XmlElement]$element)

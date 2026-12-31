@@ -32,7 +32,7 @@ Maximum number of workflows exported at the same time. Defaults to the number of
 
 .PARAMETER icon
 Exports each workflow without its label, for use as an operator icon on reference pages. All
-icons in the folder get the same size, so they line up next to page titles.
+icons get the same size, so they line up next to page titles.
 
 .EXAMPLE
 .\scripts\Export-Image.ps1 "..\src\PackageName\bin\Release\net472"
@@ -121,11 +121,6 @@ if (!$results[0].Failed -and $exports.Count -gt 1) {
         ${function:Export-Svg} = $using:exportSvgDefinition
         Export-Svg $_ $using:libArgs $using:bootstrapperPath $using:modulePath $using:cropIcon
     } | ForEach-Object { Write-ExportResult $_ }
-}
-
-if ($icon) {
-    Import-Module $modulePath -Verbose:$false
-    Set-SvgIconBounds @($results | Where-Object { -not $_.Failed } | ForEach-Object { $_.Export.SvgPath })
 }
 
 $failures = @($results | Where-Object Failed)
