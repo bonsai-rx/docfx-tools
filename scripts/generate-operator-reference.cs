@@ -486,6 +486,8 @@ sealed class OperatorReferenceGenerator(MetadataLoadContext context)
         var operatorMap = new Dictionary<string, object?>
         {
             ["name"] = GetDisplayName(type),
+            ["abstract"] = type.IsAbstract ? true : null,
+            ["sealed"] = type.IsSealed && !type.IsAbstract ? true : null,
             ["typeParameters"] = type.IsGenericTypeDefinition ? type.GetGenericArguments().Select(argument => (object?)argument.Name).ToList() : null,
             ["interfaces"] = GetInterfaceReferences(type),
             ["constraints"] = GetConstraints(type.IsGenericTypeDefinition ? type.GetGenericArguments() : Type.EmptyTypes),

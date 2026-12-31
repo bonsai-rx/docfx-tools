@@ -289,8 +289,13 @@ function stripTypeArguments(name) {
   return stripped;
 }
 
+function getDeclarationText(syntax) {
+  return getValue(syntax && syntax.content).split('\n').map(function (line) { return line.trim(); })
+    .filter(function (line) { return line && line.charAt(0) !== '['; }).join(' ');
+}
+
 function formatDeclaration(model, kind, name, typeParameters) {
-  var content = getValue(model.syntax && model.syntax.content);
+  var content = getDeclarationText(model.syntax);
   var inheritance = Array.isArray(model.inheritance) ? model.inheritance : [];
   var direct = inheritance[inheritance.length - 1];
   var shortName = stripTypeArguments(name);
@@ -302,7 +307,12 @@ function formatDeclaration(model, kind, name, typeParameters) {
       return isNamesake(type, shortName) ? formatQualifiedLink(type.uid) : getTypeHtml(type, typeParameters);
     });
   var where = content.indexOf(' where ') >= 0 ? content.slice(content.indexOf(' where ')) : '';
-  return formatTypeCode(kind + ' ' + formatName(escapeHtml(stripTypeArguments(name)))
+  var words = content.split(/\s+/);
+  var modifiers = [];
+  for (var i = 0; i < words.length && modifierWords.indexOf(words[i]) >= 0; i++) {
+    if (words[i] === 'abstract' || words[i] === 'sealed' || words[i] === 'static') modifiers.push(words[i] + ' ');
+  }
+  return formatTypeCode(modifiers.join('') + kind + ' ' + formatName(escapeHtml(stripTypeArguments(name)))
     + (typeParameters.length > 0 ? '&lt;' + typeParameters.map(formatTypeParameter).join(', ') + '&gt;' : '')
     + (bases.length > 0 ? ' : ' + bases.join(', ') : '')
     + formatTypeParameterText(escapeHtml(where), typeParameters));
@@ -318,8 +328,7 @@ function formatQualifiedLink(uid) {
 
 function formatSignature(kind, item, names) {
   var syntax = item.syntax || {};
-  var content = getValue(syntax.content).split('\n').map(function (line) { return line.trim(); })
-    .filter(function (line) { return line && line.charAt(0) !== '['; }).join(' ');
+  var content = getDeclarationText(syntax);
   var displayName = getValue(item.name);
   var words = content.split(/\s+/);
   var modifiers = [];

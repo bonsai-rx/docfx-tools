@@ -218,7 +218,8 @@ function formatDeclaration(operator) {
   var bases = (operator['base'] ? [operator['base']] : []).concat(operator.interfaces || []).map(function (type) {
     return getTypeLink(type.name === operator.name && type.uid ? qualifyType(type) : type);
   });
-  return formatTypeCode('class ' + formatName(operator.name)
+  var modifiers = (operator['abstract'] ? 'abstract ' : '') + (operator['sealed'] ? 'sealed ' : '');
+  return formatTypeCode(modifiers + 'class ' + formatName(operator.name)
     + (typeParameters.length > 0 ? '&lt;' + typeParameters.join(', ') + '&gt;' : '')
     + (bases.length > 0 ? ' : ' + bases.join(', ') : '')
     + formatConstraints(operator.constraints));
