@@ -1,5 +1,5 @@
 #:package System.Reflection.MetadataLoadContext@8.0.0
-#:package YamlDotNet@16.3.0
+#:package YamlDotNet@18.1.2
 #:package Microsoft.NETFramework.ReferenceAssemblies.net472@1.0.3
 #:property PublishAot=false
 
