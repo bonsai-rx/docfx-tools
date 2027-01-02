@@ -30,6 +30,10 @@ folder. Defaults to the workflow folder.
 .PARAMETER throttleLimit
 Maximum number of workflows exported at the same time. Defaults to the number of processors.
 
+.PARAMETER icon
+Exports each workflow without its label, for use as an operator icon on reference pages. All
+icons get the same size, so they line up next to page titles.
+
 .EXAMPLE
 .\scripts\Export-Image.ps1 "..\src\PackageName\bin\Release\net472"
 #>
@@ -39,19 +43,20 @@ Maximum number of workflows exported at the same time. Defaults to the number of
     [string]$bootstrapperPath="..\.bonsai\Bonsai.exe",
     [string]$outputFolder="",
     [string]$documentationRoot="",
-    [int]$throttleLimit=[Environment]::ProcessorCount
+    [int]$throttleLimit=[Environment]::ProcessorCount,
+    [switch]$icon
 )
 
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
-function Export-Svg($export, [string[]]$libArgs, [string]$bootstrapperPath, [string]$modulePath) {
+function Export-Svg($export, [string[]]$libArgs, [string]$bootstrapperPath, [string]$modulePath, [bool]$icon) {
     Set-StrictMode -Version 3.0
     $PSNativeCommandUseErrorActionPreference = $false
     Import-Module $modulePath -Verbose:$false
 
-    $bootstrapperArgs = $libArgs + @("--export-image", $export.SvgPath, $export.WorkflowFile)
+    $bootstrapperArgs = $libArgs + @("--export-image", $export.ExportPath, $export.WorkflowFile)
     if (!$IsWindows) {
         $bootstrapperArgs = @($bootstrapperPath) + $bootstrapperArgs
         $bootstrapperPath = 'mono'
@@ -61,7 +66,7 @@ function Export-Svg($export, [string[]]$libArgs, [string]$bootstrapperPath, [str
     $output = & $bootstrapperPath $bootstrapperArgs 2>&1 | Out-String
     $failed = $LASTEXITCODE -ne 0
     if (!$failed) {
-        Convert-Svg $export.SvgPath
+        Convert-Svg $export.ExportPath -icon:$icon
     }
     [pscustomobject]@{ Export = $export; Command = $command; Output = $output.Trim(); Failed = $failed }
 }
@@ -84,6 +89,7 @@ if (-not $documentationRoot) {
 }
 
 $sessionPath = $ExecutionContext.SessionState.Path
+$exportFolder = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
 $exports = @(foreach ($workflowFile in Get-ChildItem -File -Recurse (Join-Path $workflowPath "*.bonsai")) {
     $svgPath = Join-Path $workflowFile.DirectoryName "$($workflowFile.BaseName).svg"
     $svgPathRelative = [IO.Path]::GetRelativePath($documentationRoot, $svgPath)
@@ -95,6 +101,7 @@ $exports = @(foreach ($workflowFile in Get-ChildItem -File -Recurse (Join-Path $
 
     [pscustomobject]@{
         WorkflowFile = $workflowFile.FullName
+        ExportPath = Join-Path $exportFolder "$([Guid]::NewGuid()).svg"
         SvgPath = $sessionPath.GetUnresolvedProviderPathFromPSPath($svgPath)
         SvgPathRelative = $svgPathRelative
     }
@@ -108,13 +115,24 @@ $modulePath = Join-Path $PSScriptRoot "Export-Tools.psm1"
 $bootstrapperPath = (Resolve-Path $bootstrapperPath).Path
 $libArgs = @($libPath | Resolve-Path -ErrorAction Ignore | ForEach-Object { "--lib"; "$_" })
 
-$results = @(Write-ExportResult (Export-Svg $exports[0] $libArgs $bootstrapperPath $modulePath))
-if (!$results[0].Failed -and $exports.Count -gt 1) {
-    $exportSvgDefinition = ${function:Export-Svg}.ToString()
-    $results += $exports | Select-Object -Skip 1 | ForEach-Object -ThrottleLimit $throttleLimit -Parallel {
-        ${function:Export-Svg} = $using:exportSvgDefinition
-        Export-Svg $_ $using:libArgs $using:bootstrapperPath $using:modulePath
-    } | ForEach-Object { Write-ExportResult $_ }
+$null = New-Item -ItemType Directory -Path $exportFolder
+try {
+    $cropIcon = $icon.IsPresent
+    $results = @(Write-ExportResult (Export-Svg $exports[0] $libArgs $bootstrapperPath $modulePath $cropIcon))
+    if (!$results[0].Failed -and $exports.Count -gt 1) {
+        $exportSvgDefinition = ${function:Export-Svg}.ToString()
+        $results += $exports | Select-Object -Skip 1 | ForEach-Object -ThrottleLimit $throttleLimit -Parallel {
+            ${function:Export-Svg} = $using:exportSvgDefinition
+            Export-Svg $_ $using:libArgs $using:bootstrapperPath $using:modulePath $using:cropIcon
+        } | ForEach-Object { Write-ExportResult $_ }
+    }
+
+    foreach ($result in $results | Where-Object { -not $_.Failed }) {
+        Move-Item -LiteralPath $result.Export.ExportPath -Destination $result.Export.SvgPath -Force
+    }
+}
+finally {
+    Remove-Item -LiteralPath $exportFolder -Recurse -Force -ErrorAction Ignore
 }
 
 $failures = @($results | Where-Object Failed)

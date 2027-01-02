@@ -14,6 +14,51 @@
   padding-right: 12px;
 }
 
+.workflow-node {
+  height: 1em;
+  margin-left: .4em;
+  vertical-align: -.12em;
+}
+
+.workflow-copy {
+  vertical-align: middle;
+  margin-left: .2em;
+}
+
+code.signature {
+  color: var(--bs-secondary-color);
+}
+
+code.signature var {
+  color: var(--bs-info-text-emphasis);
+}
+
+code.signature .signature-name {
+  color: var(--bs-code-color);
+}
+
+code.signature a.external[href]::after,
+code.signature .xref wbr {
+  display: none;
+}
+
+article dl.jumplist > dt {
+  font-weight: 400;
+}
+
+article dl.jumplist > dd {
+  margin-left: 1rem;
+}
+
+article h3.section {
+  font-weight: 400;
+}
+
+article .section:has(> .header-action) {
+  position: relative;
+  padding-right: 1.6rem;
+}
+
 .wrap-right > p > img,
 .wrap-right > p > a > img {
   max-width: 50%;

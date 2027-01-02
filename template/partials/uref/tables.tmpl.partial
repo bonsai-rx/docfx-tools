@@ -1,7 +1,22 @@
-<h1 id="{{id}}" data-uid="{{uid}}" class="text-break">{{#title}}{{title}}{{/title}}{{^title}}{{>partials/title}}{{/title}}</h1>
+<h1 id="{{id}}" data-uid="{{uid}}" class="text-break">{{#shortTitle}}{{shortTitle}}{{/shortTitle}}{{^shortTitle}}{{#title}}{{title}}{{/title}}{{^title}}{{>partials/title}}{{/title}}{{/shortTitle}}{{#node}}<img class="workflow-node" src="{{image}}" alt=""><a class="btn border-0 workflow-copy" href="{{workflow}}" title="{{label}}" aria-label="{{label}}"><i class="bi bi-clipboard"></i></a>{{/node}}{{#sourceurl}}<a class="header-action link-secondary" title="View source" href="{{sourceurl}}"><i class="bi bi-code-slash"></i></a>{{/sourceurl}}</h1>
 {{#aliases}}
 <span id="{{id}}" data-uid="{{uid}}"></span>
 {{/aliases}}
+{{#headerDetails.0}}
+<div class="facts text-secondary">
+{{/headerDetails.0}}
+{{#headerDetails}}
+  <dl><dt>{{term}}</dt><dd>{{{description}}}</dd></dl>
+{{/headerDetails}}
+{{#headerDetails.0}}
+</div>
+{{/headerDetails.0}}
+{{#declaration}}
+<p class="declaration">{{{declaration}}}</p>
+{{/declaration}}
+{{#codeDeclaration}}
+<pre><code class="lang-{{language}}">{{code}}</code></pre>
+{{/codeDeclaration}}
 <div class="markdown summary">{{{summary}}}</div>
 
 {{#details.0}}
@@ -14,11 +29,27 @@
 </div>
 {{/details.0}}
 
+{{#conceptualFirst}}
+{{>partials/uref/conceptual}}
+{{/conceptualFirst}}
 {{#tables}}
-<h{{level}} class="section" id="{{id}}">{{heading}}</h{{level}}>
+<h{{level}} class="section" id="{{id}}"{{#headingUid}} data-uid="{{headingUid}}"{{/headingUid}}>{{heading}}{{#sourceHref}}<a class="header-action link-secondary" title="View source" href="{{sourceHref}}"><i class="bi bi-code-slash"></i></a>{{/sourceHref}}</h{{level}}>
 {{#intro}}
 <p>{{{intro}}}</p>
 {{/intro}}
+{{#details.0}}
+<div class="text-secondary d-flex flex-wrap column-gap-4">
+{{/details.0}}
+{{#details}}
+  <dl><div><dt>{{term}}</dt><dd>{{{description}}}</dd></div></dl>
+{{/details}}
+{{#details.0}}
+</div>
+{{/details.0}}
+{{#sectionHtml}}
+<div class="markdown">{{{sectionHtml}}}</div>
+{{/sectionHtml}}
+{{#columns.0}}
 <table class="table table-bordered table-condensed">
   <thead>
     <tr>
@@ -37,16 +68,20 @@
 {{/rows}}
   </tbody>
 </table>
+{{/columns.0}}
+{{#jumplist}}
+<dl class="jumplist">
+  <dt id="{{id}}" data-uid="{{uid}}">{{#anchors}}<a id="{{id}}" data-uid="{{uid}}"></a>{{/anchors}}{{{term}}}</dt>
+  <dd>{{{description}}}</dd>
+</dl>
+{{/jumplist}}
 {{/tables}}
 
 {{>partials/uref/members}}
 
-{{#conceptual}}
-{{#conceptualHeading}}
-<h2 class="section" id="{{conceptualId}}">{{conceptualHeading}}</h2>
-{{/conceptualHeading}}
-<div class="markdown conceptual">{{{conceptual}}}</div>
-{{/conceptual}}
+{{^conceptualFirst}}
+{{>partials/uref/conceptual}}
+{{/conceptualFirst}}
 
 {{#remarks}}
 <h2 class="section" id="{{id}}_remarks">{{__global.remarks}}</h2>
